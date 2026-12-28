@@ -1,0 +1,122 @@
+/* Project map and conversation lanes share the same time axis. */
+.binding>div{min-width:0}
+.binding .clip{max-width:232px}
+.mapTabs,.mapTools,.mapScale,.mapBar,.mapBar>div,.mapTrail,.mapBottom,.mapBottom span,.mapCard span:has(>svg),.mapKind{
+    display:flex;align-items:center;gap:8px
+}
+.mapTabs{background:var(--light);border:1px solid var(--line);padding:3px;gap:2px;border-radius:10px}
+.mapTabs button{padding:0 15px;height:32px;color:var(--hint);font-size:13px}
+.mapTabs button.on{background:var(--paper);color:var(--green);font-weight:650;box-shadow:0 1px 4px #102e3715;border-radius:7px}
+.mapTools,.mapBar,.mapBottom{justify-content:space-between}
+.mapTools,.gridFilters{margin:0 auto 15px}
+.mapTools{gap:10px 16px;flex-wrap:wrap}
+.mapTools .mapScale{margin-left:auto}
+.rangePicker,.rangeOptions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
+.rangePicker b{font-size:13px;color:var(--ink);white-space:nowrap}
+.rangeOptions{gap:3px;padding:3px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.rangeOptions button{font-size:13px;height:29px;padding:0 11px;border-radius:7px;gap:6px}
+.rangeOptions button.on{background:var(--green);color:var(--paper);font-weight:600}
+.rangeOptions button svg{width:15px;height:15px}
+.rangeOptions button:hover:not(.on){color:var(--green);background:var(--pale)}
+.rangePicker select,.mapScale select{height:34px;font-size:13px}
+.mapBar .mapCounts{flex-wrap:wrap;gap:6px 12px}
+.mapCounts>*{white-space:nowrap}
+#rangeForm .cols{grid-template-columns:repeat(2,minmax(0,1fr))}
+#rangeForm .cols label{min-width:0;margin-bottom:0}
+#rangeForm #validation:empty{display:none}
+#modal:has(#rangeForm){width:min(465px,94vw)}
+@media(max-width:1130px){
+    .mapTools{row-gap:10px}.rangeOptions button{padding:0 9px}
+}
+@media(max-width:980px){
+    .mapTools{gap:10px}.mapScale{gap:5px}
+}
+@media(max-width:680px){
+    .rangeOptions{max-width:100%;gap:2px}
+    .rangeOptions button{flex:1;padding:0 8px;font-size:12px}
+    .mapBar .mapCounts{width:100%}
+    .rangePicker b{font-size:12px}
+}
+@media(max-width:580px){
+    .rangePicker,.rangeOptions{width:100%}
+    .rangeOptions button[aria-haspopup][aria-pressed=true]{flex:1 1 100%}
+    #rangeForm .cols{grid-template-columns:1fr}
+}
+.mapTools .mapScale,.mapBottom,.mapBar span,.mapTrail span{font-size:12px;color:var(--hint)}
+.mapTrail{margin-bottom:14px;gap:13px}.mapTrail b{font-size:17px}.mapTrail span{flex:none}
+.mapPanel{margin-bottom:18px;--axis:#81a2a7;--gridDot:#e2e9eb;--canvas:#fafcfc}
+.dark .mapPanel{--axis:#58828a;--gridDot:#243a42;--canvas:#132229}
+.mapBar{min-height:56px;padding:10px 19px;gap:15px;border-bottom:1px solid var(--line)}
+.mapBar>div:first-child{margin-right:auto;gap:15px}
+.mapBottom{min-height:45px;border-top:1px solid var(--line);padding:10px 20px}
+.threadBar{padding:12px 18px 12px 10px;gap:9px}
+.threadBar .threadName{display:block;min-width:0;margin-right:auto;line-height:1.65}
+.threadBar b{font-size:15px}
+.threadBar .border{font-size:12px;height:31px;color:var(--green)}
+.threadLane:has(.mapViewport) .threadBar{border-bottom:1px solid var(--line)}
+.threadLane:not(:has(.mapViewport)) .threadBar{border-bottom:none}
+.mapViewport{
+    --cardSize:246px;--arm:46px;--slotSize:147px;--pad:90px;
+    height:clamp(436px,calc(100vh - 350px),600px);overflow-x:auto;overflow-y:hidden;
+    user-select:none;cursor:grab;touch-action:pan-x pan-y;overscroll-behavior-x:contain;
+    background:radial-gradient(circle,var(--gridDot) .85px,transparent 1.1px) center/17px 17px,var(--canvas);
+}
+.mapViewport:active{cursor:grabbing}
+/* Allow horizontal overflow at the minimum readable card spacing. The native thumb
+   also handles trackpad scrolling, Shift+wheel and keyboard navigation. */
+.mapViewport::-webkit-scrollbar:horizontal{height:15px}
+.mapViewport::-webkit-scrollbar-track:horizontal{background:var(--light);border-radius:10px}
+.mapViewport::-webkit-scrollbar-thumb:horizontal{
+    min-width:40px;background:var(--axis);border:3px solid transparent;
+    background-clip:padding-box;border-radius:10px
+}
+.mapViewport::-webkit-scrollbar-thumb:horizontal:hover{background:var(--green);background-clip:padding-box}
+.mapViewport:focus-visible{outline-offset:-2px}
+.mapViewport.eventMap{--cardSize:222px;--arm:38px;--slotSize:133px;--pad:78px;height:340px}
+.mapTrack{position:relative;display:flex;min-width:100%;width:max-content;height:100%;align-items:stretch;padding:0 var(--pad)}
+.mapAxis{position:absolute;left:26px;right:30px;top:calc(50% - 1px);height:2px;background:var(--axis);border-radius:2px}
+.mapAxis:before,.mapAxis:after{content:"";position:absolute}
+.mapAxis:before{inset:-3px 0;background:repeating-linear-gradient(90deg,var(--axis) 0 1px,transparent 1px 20px);opacity:.38}
+.mapAxis:after{right:-2px;top:-4px;border:solid var(--axis);border-width:2px 2px 0 0;transform:rotate(45deg);width:8px;height:8px}
+.mapSlot{position:relative;flex:1 0 auto;width:calc(var(--slotSize) * var(--spacing))}
+.mapSlot.join{--dot:#339a96}.mapSlot.leave{--dot:#8494a0}.mapSlot.note{--dot:#b49063}
+.mapBranch{position:absolute;height:var(--arm);width:46px;color:var(--dot)}
+.up .mapBranch{left:calc(50% - 1px);bottom:50%}
+.down .mapBranch{right:calc(50% - 1px);top:50%;transform:rotate(180deg)}
+.mapBranch svg{width:100%;height:100%;overflow:visible}
+.mapBranch path{stroke:currentColor;stroke-width:1.85}
+.mapDot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;width:13px;height:13px;background:var(--paper);border:3px solid var(--dot);box-shadow:0 0 0 4px var(--canvas)}
+.mapSlot time{position:absolute;white-space:nowrap;left:50%;transform:translateX(-50%);background:var(--canvas);padding:0 5px;font-size:12px;font-weight:600;color:var(--hint);pointer-events:none}
+.up time{top:calc(50% + 13px)}.down time{bottom:calc(50% + 13px)}
+.mapGap{position:absolute;top:50%;left:0;transform:translate(-50%,-50%);background:var(--canvas);padding:0 7px;color:var(--hint);font:11px 'Segoe UI',sans-serif}
+button.mapCard{
+    width:var(--cardSize);height:152px;position:absolute;display:flex;flex-direction:column;
+    align-items:stretch;justify-content:start;gap:6px;white-space:normal;text-align:left;padding:13px 16px;
+    border:1px solid var(--line);background:var(--paper);border-radius:12px;box-shadow:0 3px 9px #0c3e4510;
+    transition:background .14s,box-shadow .14s,border-color .14s;overflow:hidden;
+}
+.mapCard:before{content:"";position:absolute;top:15px;bottom:15px;left:0;width:3px;border-radius:0 3px 3px 0;background:var(--dot)}
+.mapCard:hover,.mapCard:focus-visible{
+    background:color-mix(in srgb,var(--dot) 4%,var(--paper));
+    box-shadow:0 6px 16px #1748421c;border-color:color-mix(in srgb,var(--dot) 64%,var(--line))
+}
+.mapSlot:has(.mapCard:hover) .mapDot{background:var(--dot)}
+.up .mapCard{bottom:calc(50% + var(--arm));left:calc(50% + 22px);transform:translateX(-50%)}
+.down .mapCard{top:calc(50% + var(--arm));right:calc(50% + 22px);transform:translateX(50%)}
+.mapCard .spread{gap:5px;font-size:11px;color:var(--hint)}.mapCard .spread>span:first-child{white-space:nowrap;min-width:0;overflow:hidden}
+.mapCard .badge{font-size:11px;padding:2px 7px;white-space:nowrap}
+.mapTitle,.mapSummary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.mapTitle{font-size:16px;line-height:1.38;font-weight:650}
+.mapSummary{color:var(--hint);line-height:1.55;font-size:12px}
+.mapFoot{gap:10px;color:var(--hint);font-size:11px;min-width:0;margin-top:auto}
+.mapFoot>svg{margin-left:auto;color:var(--green)}
+.mapCard.eventCard{justify-content:space-between}
+.mapKind{font-weight:600;color:var(--ink);font-size:12px;gap:6px}
+.mapKind i{width:8px;height:8px;border-radius:50%;background:var(--dot)}
+.eventCard .mapSummary{color:var(--ink);font-size:13px;font-weight:500;-webkit-line-clamp:3}
+.eventMap .mapCard{height:111px;padding:11px 14px;gap:4px}
+.eventMap .mapSummary{-webkit-line-clamp:2}
+@media(max-width:980px){
+    .mapBar{padding:10px 12px;gap:6px}.mapBar>div:first-child{gap:9px}
+    .mapBottom{padding:8px 12px}
+}

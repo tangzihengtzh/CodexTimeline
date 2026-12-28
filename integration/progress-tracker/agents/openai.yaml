@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex Timeline"
+  short_description: "按对话征得同意，记录项目进展、恢复条件和提交署名，跨任务查找现场"
+  default_prompt: "用 $progress-tracker 核对当前任务的登记状态，按用户的决定查询或记录进展。"

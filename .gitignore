@@ -1,0 +1,21 @@
+/target/
+/dist/
+/releases/
+*.sqlite*
+*.db*
+*.log
+.env
+__pycache__/
+
+# Local profiles, database exports and machine-specific integration files
+.codex-timeline/
+backups/
+exports/
+logs/
+webview/
+submit-signatures/
+settings.json
+timeline-*.json
+hooks.example.json
+window.lock
+data.lock

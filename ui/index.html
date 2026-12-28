@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Codex Timeline</title>
+<link href="style.css" rel="stylesheet">
+<link href="map.css" rel="stylesheet">
+<link href="settings.css" rel="stylesheet">
+<script src="errors.js"></script>
+<script src="settings.js" defer></script>
+<script src="map.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<aside id="side"></aside>
+<div id="shell">
+<header>
+ <label id="search"><span id="lens"></span><input id="query" type="search" placeholder="搜索任务、决策或提交署名" aria-label="全局搜索"><kbd>Ctrl K</kbd></label>
+ <div id="compactCategory"></div>
+ <div id="tools"></div>
+</header>
+<main id="main"><div class="empty">正在载入…</div></main>
+</div>
+<dialog id="detail"></dialog>
+<dialog id="modal"></dialog>
+<div id="toast" role="status"></div>
+</body></html>
