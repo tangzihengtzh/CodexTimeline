@@ -38,6 +38,8 @@ const button=(act,icon,label='',cls='',title=label,more='')=>`<button data-a="${
 const badge=status=>`<span class="badge ${status}"><i></i>${statuses[status]}</span>`;
 const statuses={active:'进行中',waiting:'等待反馈',blocked:'受阻',paused:'已暂停',ready:'可继续',done:'已完成'};
 const kinds={join:'登记',leave:'停用',progress:'进展',decision:'决策',note:'备注',status:'状态',commit:'提交',history:'补录'};
+const eventLabel=e=>e.detail?.milestone||kinds[e.kind];
+const projectHistory=e=>e?.kind==='history'&&!e.thread&&e.detail?.scope==='project';
 const pages={home:'项目总览',line:'时间线',wait:'等待与跟进',folder:'项目库',settings:'设置',manage:'数据管理'};
 const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,0)}-${String(d.getDate()).padStart(2,0)}`;
 const today=()=>dateKey(new Date());
@@ -52,7 +54,7 @@ const follow=t=>['waiting','ready','blocked'].includes(t.state.status)||!!t.stat
 const select=(id,opts,val)=>`<select id="${id}">${Object.entries(opts).map(([v,n])=>`<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
 const unique=arr=>[...new Set(arr)];
 const empty=(text,icon='folder')=>`<div class="empty">${ico(icon,28)}<span>${esc(text)}</span></div>`;
-const lastThread=t=>t.events.find(e=>e.thread&&!['leave'].includes(e.kind)&&t.links.some(l=>l.thread===e.thread&&!l.revoked))?.thread||t.links.find(l=>!l.revoked)?.thread||t.links[0]?.thread;
+const lastThread=t=>t.events.find(e=>e.thread&&t.links.some(l=>l.thread===e.thread&&!l.revoked))?.thread||t.links.find(l=>!l.revoked)?.thread||t.links[0]?.thread;
 const jump=(t,th,label='继续对话',cls='primary')=>button(`open:${t.id}:${th||lastThread(t)}`,'jump',label,cls,'在 Codex 中打开原对话');
 let page='home',q='',category='',filter='',selected=0,focusEvent=0,period=14,end=today(),picked='',collapsed=new Set();
 let db={tasks:[],events:[],bindings:[]},info={},pending=new Map(),seq=0,loaded=false;
@@ -80,10 +82,12 @@ async function refresh(force=false){
     const data=await rpc('load',force?{}:{known:db.generation});
     if(!data)return;
     db=data; loaded=true;
+    // Consent changes stay in the audit trail. The bindings describe them in the UI.
+    db.events=db.events.filter(e=>e.kind!=='join'&&e.kind!=='leave');
     for(const t of db.tasks){
         t.links=db.bindings.filter(b=>b.task===t.id);
         t.events=db.events.filter(e=>e.task===t.id);
-        t.last=t.events.find(e=>!['join','leave'].includes(e.kind));
+        t.last=t.events[0];
         t.activity=t.links.map(b=>b.activity).filter(Boolean).sort().pop();
         t.search=JSON.stringify(t).toLowerCase();
     }
@@ -155,7 +159,7 @@ function table(ts){
 function feed(events,showProject=true){
     return events.length?`<section class="panel feed">${events.map(e=>{
         const t=task(e.task);
-        return `<div tabindex="0" class="feedrow" data-a="detail:${t.id}:${e.id}"><time>${stamp(e.at)}</time><i class="node ${e.kind}"></i><small>${kinds[e.kind]}</small>${showProject?`<b class="clip">${esc(t.project)}</b>`:''}<span class="clip">${esc(e.summary)}</span>${e.signature?`<code>${esc(e.signature)}</code>`:''}${ico('right',14)}</div>`;
+        return `<div tabindex="0" class="feedrow" data-a="detail:${t.id}:${e.id}"><time>${stamp(e.at)}</time><i class="node ${e.kind}"></i><small>${esc(eventLabel(e))}</small>${showProject?`<b class="clip">${esc(t.project)}</b>`:''}<span class="clip">${esc(e.summary)}</span>${e.signature?`<code>${esc(e.signature)}</code>`:''}${ico('right',14)}</div>`;
     }).join('')}</section>`:empty('暂无记录','clock');
 }
 function home(ts){
@@ -216,7 +220,7 @@ function library(ts){
         (ts.length?unique(ts.map(t=>t.project_id)).map(id=>{
             const tasks=ts.filter(t=>t.project_id===id),t=tasks[0];
             const file=tasks.map(s=>s.file).filter(Boolean).sort().pop();
-            return `<div class="spread project"><b>${ico('folder')} ${esc(t.project)}</b><span class="clip" title="${esc(t.root)}">${esc(t.root)}</span><small class="quiet">最后改动 ${short(file)}</small>${button('dir:'+t.id,'jump','目录','plain')}</div>`+table(tasks);
+            return `<div class="spread project"><b>${ico('folder')} ${esc(t.project)}</b>${projectColors.control(t)}<span class="clip" title="${esc(t.root)}">${esc(t.root)}</span><small class="quiet">最后改动 ${short(file)}</small>${button('dir:'+t.id,'jump','目录','plain')}</div>`+table(tasks);
         }).join(''):empty('暂无匹配项目'));
 }
 function render(){
@@ -234,6 +238,7 @@ function showTask(id,event=0,preserve=false){
     selected=t.id;focusEvent=+event;
     const s=t.state,scroll=detail.querySelector('.body')?.scrollTop||0;
     const text=(k,v)=>v?`<div class="pair"><b>${k}</b><div>${esc(v)}</div></div>`:'';
+    const focused=t.events.find(e=>e.id===focusEvent);
     const latestSig=t.events.find(e=>e.signature);
     const sig=e=>`<button class="signature" title="复制提交署名，在 Codex 中搜索聊天" data-a="signature:${e.id}">${esc(e.signature)}${ico('copy',14)}</button>`;
     detail.innerHTML=`
@@ -252,13 +257,14 @@ function showTask(id,event=0,preserve=false){
     <div class="events">${t.events.map(e=>{
         const st=e.detail?.state||{};
         return `<article id="evt${e.id}" class="${e.id===focusEvent?'highlight':''}">
-        <div class="row"><i class="node ${e.kind}"></i><small>${kinds[e.kind]}</small><time>${stamp(e.at)}</time>
-        ${e.thread?button(`open:${id}:${e.thread}`,'jump','','icon','打开此记录的原对话'):'<small>手动</small>'}</div>
+        <div class="row"><i class="node ${e.kind}"></i><small>${esc(eventLabel(e))}</small><time>${stamp(e.at)}</time>
+        ${e.thread?button(`open:${id}:${e.thread}`,'jump','','icon','打开此记录的原对话'):projectHistory(e)?'<small>项目</small>':'<small>手动</small>'}</div>
         <p>${esc(e.summary)}</p>${e.signature?sig(e)+` <code>${esc(e.commit.slice(0,9))}</code>`:''}
+        ${projectHistory(e)?text('Git 提交',e.detail.commit)+text('提交署名',e.detail.signature):''}
         ${text('技术决策',e.detail.decision)}
         ${st.status?`<details ${e.id===focusEvent?'open':''}><summary>当时的现场 · ${statuses[st.status]}</summary>${text('下一步',st.next)}${text('遗留问题',st.unresolved)}${text('原因',st.reason)}${text('恢复条件',st.resume)}${text('计划跟进',st.follow_up)}${text('相关文件',e.detail.files?.join('\n'))}</details>`:''}</article>`;
     }).join('')}</div></div>
-    <footer>${button('edit:'+id,'edit','记录进度','border')}${jump(t,t.events.find(e=>e.id===focusEvent)?.thread)}</footer>`;
+    <footer>${button('edit:'+id,'edit','记录进度','border')}${projectHistory(focused)?'':jump(t,focused?.thread)}</footer>`;
     if(!detail.open)detail.showModal();
     if(preserve)detail.querySelector('.body').scrollTop=scroll;
     else if(focusEvent)el('evt'+focusEvent)?.scrollIntoView({block:'center'});
@@ -285,14 +291,16 @@ function register(id=0){
     const t=task(id);
     popup(t?'关联已有对话':'登记项目任务',`
     ${t?`<p>${esc(t.project)} · ${esc(t.title)}</p>`:`
-    <label>项目名称<input name="project" required maxlength="100"></label>
     <label>项目根目录<div class="row"><input name="root" required>${button('browseProject','folder','','border','选择项目目录','type="button"')}</div></label>
-    <label>分类<input name="category" maxlength="50"></label>
+    <div class="cols"><label>项目名称<input name="project" required maxlength="100"></label>
+    <label>分类<input name="category" maxlength="50"></label></div>
+    ${projectColors.field()}
     <label>任务名称<input name="title" required maxlength="140"></label>`}
     <label>Codex 本地对话链接<input name="thread" required placeholder="codex://threads/…"></label>
     <label>对话简称（可选）<input name="thread_title" maxlength="100"></label>
     <label class="consent"><input name="consent" type="checkbox" required>同意在本机监测这项任务与指定对话</label>`,
-    data=>rpc('register',{...data,id,consent:data.consent==='on'}),'确认登记');
+    data=>rpc('register',{...data,id,...(t?{}:{color:projectColors.normalize(data.color)}),consent:data.consent==='on'}),'确认登记');
+    if(!t)projectColors.registration();
 }
 function edit(id){
     const t=task(id),s=t.state;
@@ -330,7 +338,10 @@ async function act(node){
         case 'prefs':return preferences.action(v,extra,node);
         case 'browseProject':{
             const path=await rpc('pick',{kind:'project'});
-            if(path)el('form').elements.root.value=path;
+            if(path){
+                const input=el('form').elements.root;
+                input.value=path;input.dispatchEvent(new Event('input'));
+            }
             return;
         }
         case 'page':reset();mapView.reset();page=v;break;
@@ -344,6 +355,7 @@ async function act(node){
         case 'cancel':modal.close();return;
         case 'edit':edit(id);return;
         case 'register':register();return;
+        case 'recolor':projectColors.edit(id);return;
         case 'link':register(id);return;
         case 'open':await rpc('open',{id,thread:extra});return;
         case 'new':{

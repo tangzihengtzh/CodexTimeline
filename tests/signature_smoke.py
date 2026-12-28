@@ -45,14 +45,16 @@ with tempfile.TemporaryDirectory() as d:
         p=subprocess.run([cli,*args],cwd=temp,capture_output=True,encoding="utf-8",env={**env,**extra})
         assert (p.returncode==0)==ok,(p.stdout,p.stderr)
         if ok:return json.loads(p.stdout)
-    run("register","--root",d,"--task","授权测试","--project","测试","--consent")
+    run("register","--root",d,"--task","授权测试","--project","测试","--color","0x0055AA","--consent")
     run("link","1","--consent",CODEX_THREAD_ID=b)
-    run("attach","1",ok=False)
+    run("attach","1","--confirmed",ok=False)
     (index/(tag+".json")).write_text(json.dumps(dict(thread=hashlib.sha256(a.encode()).hexdigest(),commit=oid)))
-    run("attach","1",ok=False,CODEX_THREAD_ID=b)
-    run("attach","1",ok=False,NO_MATCH="1")
-    assert run("attach","1",oid)==dict(signature=tag,commit=oid,added=True)
-    assert run("attach","1",tag)["added"] is False
+    run("attach","1","--confirmed",ok=False,CODEX_THREAD_ID=b)
+    run("attach","1","--confirmed",ok=False,NO_MATCH="1")
+    run("attach","1",oid,ok=False)
+    assert not any(e["signature"] for e in run("show","1")["events"])
+    assert run("attach","1","--confirmed",oid)==dict(signature=tag,commit=oid,added=True)
+    assert run("attach","1","--confirmed",tag)["added"] is False
     assert len(run("list","--search",tag))==1
     events=[e for e in run("show","1")["events"] if e["signature"]==tag]
     assert len(events)==1 and events[0]["thread"]==a

@@ -44,7 +44,13 @@
 }
 .mapTools .mapScale,.mapBottom,.mapBar span,.mapTrail span{font-size:12px;color:var(--hint)}
 .mapTrail{margin-bottom:14px;gap:13px}.mapTrail b{font-size:17px}.mapTrail span{flex:none}
-.mapPanel{margin-bottom:18px;--axis:#81a2a7;--gridDot:#e2e9eb;--canvas:#fafcfc}
+/* Share the actual space below the controls. Wrapped filters and folded
+   conversations take only their natural height. Short windows can still scroll. */
+main:has(>.mapPanel){display:flex;flex-direction:column;padding-bottom:clamp(16px,2vh,32px)}
+main:has(>.mapPanel)>*{flex-shrink:0;min-width:0;margin-inline:0}
+.mapPanel{display:flex;flex-direction:column;margin-bottom:18px;--axis:#81a2a7;--gridDot:#e2e9eb;--canvas:#fafcfc}
+.mapPanel:has(>.mapViewport){flex-grow:1}
+.mapPanel:last-child{margin-bottom:0}
 .dark .mapPanel{--axis:#58828a;--gridDot:#243a42;--canvas:#132229}
 .mapBar{min-height:56px;padding:10px 19px;gap:15px;border-bottom:1px solid var(--line)}
 .mapBar>div:first-child{margin-right:auto;gap:15px}
@@ -57,7 +63,7 @@
 .threadLane:not(:has(.mapViewport)) .threadBar{border-bottom:none}
 .mapViewport{
     --cardSize:246px;--arm:46px;--slotSize:147px;--pad:90px;
-    height:clamp(436px,calc(100vh - 350px),600px);overflow-x:auto;overflow-y:hidden;
+    height:436px;flex:1 0 auto;container:timeline / size;overflow-x:auto;overflow-y:hidden;
     user-select:none;cursor:grab;touch-action:pan-x pan-y;overscroll-behavior-x:contain;
     background:radial-gradient(circle,var(--gridDot) .85px,transparent 1.1px) center/17px 17px,var(--canvas);
 }
@@ -80,29 +86,62 @@
 .mapAxis:after{right:-2px;top:-4px;border:solid var(--axis);border-width:2px 2px 0 0;transform:rotate(45deg);width:8px;height:8px}
 .mapSlot{position:relative;flex:1 0 auto;width:calc(var(--slotSize) * var(--spacing))}
 .mapSlot.join{--dot:#339a96}.mapSlot.leave{--dot:#8494a0}.mapSlot.note{--dot:#b49063}
-.mapBranch{position:absolute;height:var(--arm);width:46px;color:var(--dot)}
+.mapBranch{position:absolute;height:var(--arm);width:46px;color:var(--project-color)}
 .up .mapBranch{left:calc(50% - 1px);bottom:50%}
 .down .mapBranch{right:calc(50% - 1px);top:50%;transform:rotate(180deg)}
 .mapBranch svg{width:100%;height:100%;overflow:visible}
 .mapBranch path{stroke:currentColor;stroke-width:1.85}
-.mapDot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;width:13px;height:13px;background:var(--paper);border:3px solid var(--dot);box-shadow:0 0 0 4px var(--canvas)}
+.mapDot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;width:13px;height:13px;background:var(--paper);border:3px solid var(--project-color);box-shadow:0 0 0 1px #80808038,0 0 0 4px var(--canvas)}
 .mapSlot time{position:absolute;white-space:nowrap;left:50%;transform:translateX(-50%);background:var(--canvas);padding:0 5px;font-size:12px;font-weight:600;color:var(--hint);pointer-events:none}
 .up time{top:calc(50% + 13px)}.down time{bottom:calc(50% + 13px)}
 .mapGap{position:absolute;top:50%;left:0;transform:translate(-50%,-50%);background:var(--canvas);padding:0 7px;color:var(--hint);font:11px 'Segoe UI',sans-serif}
+.mapLift{position:absolute;width:var(--cardSize);isolation:isolate}
 button.mapCard{
-    width:var(--cardSize);height:152px;position:absolute;display:flex;flex-direction:column;
+    width:100%;height:152px;position:relative;display:flex;flex-direction:column;
     align-items:stretch;justify-content:start;gap:6px;white-space:normal;text-align:left;padding:13px 16px;
     border:1px solid var(--line);background:var(--paper);border-radius:12px;box-shadow:0 3px 9px #0c3e4510;
     transition:background .14s,box-shadow .14s,border-color .14s;overflow:hidden;
 }
-.mapCard:before{content:"";position:absolute;top:15px;bottom:15px;left:0;width:3px;border-radius:0 3px 3px 0;background:var(--dot)}
+.mapCard:before{content:"";position:absolute;top:15px;bottom:15px;left:0;width:4px;border-radius:0 3px 3px 0;background:var(--project-color);box-shadow:0 0 0 1px #80808024}
 .mapCard:hover,.mapCard:focus-visible{
-    background:color-mix(in srgb,var(--dot) 4%,var(--paper));
-    box-shadow:0 6px 16px #1748421c;border-color:color-mix(in srgb,var(--dot) 64%,var(--line))
+    background:color-mix(in srgb,var(--project-color) 4%,var(--paper));
+    box-shadow:0 6px 16px #1748421c;border-color:color-mix(in srgb,var(--project-color) 64%,var(--line))
 }
-.mapSlot:has(.mapCard:hover) .mapDot{background:var(--dot)}
-.up .mapCard{bottom:calc(50% + var(--arm));left:calc(50% + 22px);transform:translateX(-50%)}
-.down .mapCard{top:calc(50% + var(--arm));right:calc(50% + 22px);transform:translateX(50%)}
+.mapSlot:has(.mapCard:hover) .mapDot,.mapSlot.focused .mapDot{background:var(--project-color)}
+/* Project tint and focus are separate from the status badge and event type. */
+#mapFocus[hidden]{display:none}
+#mapFocus{height:29px;min-width:0;max-width:min(38%,340px);border:1px solid var(--line);border-radius:20px;padding:0 9px;gap:7px;background:var(--sub)}
+#mapFocus:hover{background:var(--light)}
+#mapFocus i{height:10px;width:10px;flex:none;border-radius:50%;background:var(--project-color);box-shadow:0 0 0 1px #80808038}
+#mapFocus b{font-size:12px;font-weight:600}
+#mapFocus svg{color:var(--hint)}
+/* Paint outside the clipping button. Keep its hit area fixed between clicks. */
+.mapSlot.focused .mapLift::before,.eventMap .mapLift:focus-within::before{
+    content:"";position:absolute;inset:4px 4px -7px;border-radius:14px;z-index:-1;pointer-events:none;
+    background:linear-gradient(115deg,var(--project-color),color-mix(in srgb,var(--project-color) 58%,transparent) 60%,transparent);
+    filter:blur(10px);opacity:var(--lift-opacity,.46)
+}
+.dark .mapPanel{--lift-opacity:.65}
+.mapSlot.focused .mapCard,.eventMap .mapCard:focus{
+    border-color:color-mix(in srgb,var(--project-color) 65%,var(--muted));
+    box-shadow:0 0 0 1px color-mix(in srgb,var(--project-color) 24%,var(--line)),0 3px 6px #0d23321a,0 10px 19px -7px #0d233237;
+}
+.mapSlot.focused .mapCard:before{width:5px}
+.mapSlot.focused .mapBranch path{stroke-width:2.6}
+.mapSlot.subdued :is(.mapCard,.mapBranch,.mapDot){opacity:.4}
+.mapSlot.subdued .mapCard:is(:hover,:focus-visible){opacity:.72}
+@media(max-width:715px){
+    .mapBar.overviewBar{flex-wrap:nowrap}
+    .overviewBar .mapCounts{width:auto;flex:none}
+    #mapFocus{padding:0 6px;gap:4px}
+}
+@media(max-width:535px){
+    .overviewBar .mapCounts{flex:1 1 auto}
+    #mapFocus{flex:none}
+    #mapFocus b{display:none}
+}
+.up .mapLift{bottom:calc(50% + var(--arm));left:calc(50% + 22px);transform:translateX(-50%)}
+.down .mapLift{top:calc(50% + var(--arm));right:calc(50% + 22px);transform:translateX(50%)}
 .mapCard .spread{gap:5px;font-size:11px;color:var(--hint)}.mapCard .spread>span:first-child{white-space:nowrap;min-width:0;overflow:hidden}
 .mapCard .badge{font-size:11px;padding:2px 7px;white-space:nowrap}
 .mapTitle,.mapSummary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
@@ -116,6 +155,28 @@ button.mapCard{
 .eventCard .mapSummary{color:var(--ink);font-size:13px;font-weight:500;-webkit-line-clamp:3}
 .eventMap .mapCard{height:111px;padding:11px 14px;gap:4px}
 .eventMap .mapSummary{-webkit-line-clamp:2}
+/* Keep type and card widths at the chosen UI zoom. Extra height reveals
+   longer summaries without inflating cards that contain a single line. */
+@container timeline (min-height:560px){
+    .mapTrack{--cardLimit:182px;--arm:calc(25cqh - var(--cardLimit)/2)}
+    .mapTrack .mapCard{min-height:152px;height:auto;max-height:var(--cardLimit)}
+    .mapTrack .eventCard .mapSummary{-webkit-line-clamp:5}
+}
+@container timeline (min-height:1100px){
+    .mapTrack{--cardLimit:222px}
+    .mapTrack .eventCard .mapSummary{-webkit-line-clamp:7}
+    .mapTrack .projectCard .mapSummary{-webkit-line-clamp:4}
+}
+/* Every fourth card shares a row. The two outer branches pass through
+   the open spaces between the inner cards on the same side of the axis. */
+@container timeline (min-height:940px) and (min-width:900px){
+    .mapTrack.dense{
+        --slotSize:104px;--pad:104px;
+        --gap:calc((50cqh - 2 * var(--cardLimit)) / 3);
+        --arm:var(--gap)
+    }
+    .mapTrack.dense .outerSlot{--arm:calc(2 * var(--gap) + var(--cardLimit))}
+}
 @media(max-width:980px){
     .mapBar{padding:10px 12px;gap:6px}.mapBar>div:first-child{gap:9px}
     .mapBottom{padding:8px 12px}

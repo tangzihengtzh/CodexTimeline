@@ -27,7 +27,7 @@ def snapshot(home):
         root = home / name
         root.mkdir()
         progress(i, "register", "--root", root, "--project", name, "--task", "密集记录验证",
-                 "--category", name, "--consent")
+                 "--category", name, "--color", "0x227CCC", "--consent")
         rows = [record(d, "") for d in (88, 57, 27, 18, 13, 8)] if i == 1 else []
         rows.extend(record(1, f"同秒记录 {j+1}") for j in range(100))
         result = progress(i, "backfill", str(i), "--confirmed", "--json", "-", rows=rows)
@@ -75,8 +75,9 @@ with sync_playwright() as pw:
     click("page:line")
     click("map:range:90")
     cards = p.locator(".projectMap .eventCard")
-    expected = sorted(data["events"], key=lambda e: (e["at"], e["id"]))
-    assert cards.count() == len(expected) == 208
+    assert sum(e["kind"] == "join" for e in data["events"]) == 2
+    expected = sorted((e for e in data["events"] if e["kind"] != "join"), key=lambda e: (e["at"], e["id"]))
+    assert cards.count() == len(expected) == 206
     assert cards.evaluate_all("cs=>cs.map(c=>+c.dataset.a.split(':')[2])") == [e["id"] for e in expected]
     assert p.locator(".projectCard").count() == 2
     g = check()
@@ -87,6 +88,10 @@ with sync_playwright() as pw:
     # Drag the actual horizontal scrollbar, then the chart. Neither should open a card.
     v = p.locator(".projectMap")
     b = v.bounding_box()
+    cards.first.click()
+    assert p.locator(".focused .eventCard").count() == 106
+    assert p.locator(".subdued .eventCard").count() == 100
+    assert not p.locator("#detail[open]").count()
     p.mouse.move(b["x"]+20, b["y"]+b["height"]-g["bar"]/2)
     p.mouse.down()
     p.mouse.move(b["x"]+b["width"]-5, b["y"]+b["height"]-g["bar"]/2, steps=10)
@@ -95,29 +100,32 @@ with sync_playwright() as pw:
     p.evaluate("refresh(true)")
     end = check()
     assert end["left"] + end["visible"] >= end["width"] - 2, end
-    p.mouse.move(b["x"]+110, b["y"]+10)
+    # Start dragging from a card in the other project. The focus should stay put.
+    box = p.locator(".subdued .eventCard").last.bounding_box()
+    x, y = box["x"]+10, box["y"]+35
+    p.mouse.move(x, y)
     p.mouse.down()
-    p.mouse.move(b["x"]+360, b["y"]+10, steps=5)
+    p.mouse.move(x+250, y, steps=5)
     p.mouse.up()
     assert abs(geometry()["left"] - end["left"] + 250) < 2
+    assert p.locator(".focused .eventCard").count() == 106
     assert not p.locator("#detail[open]").count()
     p.mouse.move(0, 0)
-    p.wait_for_function("()=>Date.now()>ignoreClick")
     for scale in ("1.35", "1.8"):
         p.select_option("#mapSpace", scale)
         assert check()["width"] > g["width"]
     click("map:range:7")
-    assert cards.count() == 202 and check()["left"] == 0
+    assert cards.count() == 200 and check()["left"] == 0
     p.set_viewport_size({"width": 820, "height": 700})
     p.select_option("#mapSpace", "1")
     check()
-    click("map:project:2")
-    assert p.locator(".eventMap .eventCard").count() == 101
+    p.locator('[data-a="map:project:2"]').dblclick()
+    assert p.locator(".eventMap .eventCard").count() == 100
     check()
     click("map:back")
     assert check()["left"] > 0
     p.select_option("#smallFilter", "时间线测试")
-    assert cards.count() == 101 and check()["left"] == 0
+    assert cards.count() == 100 and check()["left"] == 0
     assert not errors, errors
     browser.close()
-    print(f"PASS: isolated CLI, 208 events in order, 200 same-second records, {g['bar']}px scrollbar, drag, spacing, drill-down, refresh, category reset")
+    print(f"PASS: isolated CLI, 206 events in order, 200 same-second records, {g['bar']}px scrollbar, drag, spacing, drill-down, refresh, category reset")

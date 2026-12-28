@@ -40,7 +40,7 @@ with sync_playwright() as pw:
     layout()
     click("page:line")
     assert p.locator(".projectCard").count()==4,errors
-    click("map:project:1")
+    p.locator('[data-a="map:project:1"]').dblclick()
     assert p.locator(".threadLane").count()==2
     click("map:back")
     click("map:grid")

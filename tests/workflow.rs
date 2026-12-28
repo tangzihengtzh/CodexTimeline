@@ -72,8 +72,12 @@ fn existing_database_keeps_history_when_adding_titles() -> anyhow::Result<()> {
     let mut db = Db::open(dir.path())?;
     let before = db.snapshot(None)?;
     assert!(before["bindings"][0]["thread_title"].is_null());
+    let color = before["tasks"][0]["color"].as_str().unwrap();
+    assert_eq!(color, "0x5276D4");
+    db.set_project_color(1, color, "0x010203")?;
     db.name_thread(1, A, "为旧对话补充名称")?;
     let after = Db::open(dir.path())?.snapshot(None)?;
+    assert_eq!(after["tasks"][0]["color"], "0x010203");
     assert_eq!(before["events"], after["events"]);
     assert_eq!(after["bindings"][0]["thread_title"], "为旧对话补充名称");
     Ok(())
@@ -119,10 +123,100 @@ fn project<'a>(d: &'a TempDir, title: &'a str) -> Registration<'a> {
     Registration {
         root: d.path(),
         project: "测试 / FPGA",
+        color: Some("0x123456"),
         title,
         category: "硬件",
         thread_title: None,
     }
+}
+
+#[test]
+fn color_is_required_once_per_project_and_independent_of_events() -> anyhow::Result<()> {
+    let first = TempDir::new()?;
+    let other = TempDir::new()?;
+    let mut db = Db::open(first.path())?;
+    for color in [
+        None,
+        Some(""),
+        Some("0x123"),
+        Some("#334455"),
+        Some("123456"),
+        Some("0x11223344"),
+        Some("0x12G456"),
+        Some("RGB(0xFFFFFF"),
+        Some("0x中文"),
+    ] {
+        assert!(
+            db.register(
+                Registration {
+                    color,
+                    ..project(&first, "测试")
+                },
+                A,
+                true
+            )
+            .is_err()
+        );
+    }
+    assert!(db.mine(A)?.is_empty());
+    let one = db.register(
+        Registration {
+            color: Some("RGB(0x00abcd)"),
+            ..project(&first, "甲")
+        },
+        A,
+        true,
+    )?;
+    let two = db.register(
+        Registration {
+            color: None,
+            ..project(&first, "乙")
+        },
+        B,
+        true,
+    )?;
+    let three = db.register(
+        Registration {
+            color: Some("0x00ABCD"),
+            ..project(&other, "甲")
+        },
+        A,
+        true,
+    )?;
+    assert!(db.register(project(&first, "错误覆盖"), A, true).is_err());
+    let before = db.snapshot(None)?;
+    let pid = db.snapshot(Some(one))?["tasks"][0]["project_id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(db.snapshot(Some(two))?["tasks"][0]["project_id"], pid);
+    assert_ne!(db.snapshot(Some(three))?["tasks"][0]["project_id"], pid);
+    assert_eq!(before["tasks"].as_array().unwrap().len(), 3);
+    assert!(
+        before["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["color"] == "0x00ABCD")
+    );
+    assert!(db.set_project_color(pid, "0x00ABCD", "0xFFFFFF;").is_err());
+    db.set_project_color(pid, "0x00ABCD", "0x000000")?;
+    assert!(db.set_project_color(pid, "0x00ABCD", "0x111111").is_err());
+    db.set_project_color(pid, "0x000000", "0xffffff")?;
+    let db = Db::open(first.path())?;
+    assert_eq!(db.mine(B)?[0]["color"], "0xFFFFFF");
+    assert_eq!(db.snapshot(Some(one))?["tasks"][0]["color"], "0xFFFFFF");
+    assert_eq!(db.snapshot(Some(three))?["tasks"][0]["color"], "0x00ABCD");
+    let after = db.snapshot(None)?;
+    assert_eq!(before["bindings"], after["bindings"]);
+    assert_eq!(before["events"], after["events"]);
+    assert!(
+        after["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["rev"] == 0)
+    );
+    Ok(())
 }
 fn item(text: &str) -> Update {
     Update {
@@ -269,11 +363,27 @@ fn cli_consent_and_hook_minimization() -> anyhow::Result<()> {
             .success()
     );
     assert!(!d.path().join("timeline.db").exists());
+    let missing = cli(&d, A)
+        .args([
+            "register",
+            "--project",
+            "Alpha",
+            "--task",
+            "测试",
+            "--consent",
+            "--root",
+        ])
+        .arg(d.path())
+        .output()?;
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("--color"));
     let run = cli(&d, A)
         .args([
             "register",
             "--project",
             "Alpha",
+            "--color",
+            "0x0055AA",
             "--task",
             "测试",
             "--consent",
@@ -303,16 +413,28 @@ fn cli_consent_and_hook_minimization() -> anyhow::Result<()> {
     hook(A);
     let data = db.snapshot(None)?;
     assert!(data["bindings"][0]["activity"].is_string());
+    // Consent to a binding and hook activity never confirm a milestone.
+    assert_eq!(data["events"].as_array().unwrap().len(), 1);
+    assert_eq!(data["events"][0]["kind"], "join");
+    for args in [
+        ["log", "1", "--summary", "no milestone"],
+        ["log", "1", "--json", "-"],
+    ] {
+        let output = cli(&d, A).args(args).output()?;
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--confirmed"));
+    }
+    assert_eq!(db.snapshot(None)?, data);
     assert!(!data.to_string().contains("PRIVATE_PAYLOAD") && !data.to_string().contains(B));
     assert!(
         !cli(&d, B)
-            .args(["log", "1", "--summary", "no consent"])
+            .args(["log", "1", "--confirmed", "--summary", "no consent"])
             .output()?
             .status
             .success()
     );
     let mut c = cli(&d, A)
-        .args(["log", "1", "--json", "-"])
+        .args(["log", "1", "--confirmed", "--json", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
@@ -341,7 +463,7 @@ fn simultaneous_writes_and_conflicts() -> anyhow::Result<()> {
     for i in 0..12 {
         children.push(
             cli(&d, if i % 2 == 0 { A } else { B })
-                .args(["log", "1", "--summary", &format!("进度{i}")])
+                .args(["log", "1", "--confirmed", "--summary", &format!("进度{i}")])
                 .stdout(Stdio::null())
                 .spawn()?,
         );
@@ -398,7 +520,15 @@ fn move_round_trip_keeps_wal_history_cli_and_hook() -> anyhow::Result<()> {
     assert!(!base.join("timeline.db").exists());
     assert_eq!(db.snapshot(None)?, before);
     let write = cli(&d, A)
-        .args(["log", "1", "--summary", "到达新库", "--rev", "1"])
+        .args([
+            "log",
+            "1",
+            "--confirmed",
+            "--summary",
+            "到达新库",
+            "--rev",
+            "1",
+        ])
         .output()?;
     assert!(
         write.status.success(),
@@ -496,7 +626,7 @@ fn settings_and_diagnostics_are_private_and_persistent() -> anyhow::Result<()> {
     assert_eq!(read.zoom, 130);
     assert_eq!(read.log_dir(d.path()).canonicalize()?, logs.canonicalize()?);
     let err = cli(&d, A)
-        .args(["log", "123", "--summary", "CONFIDENTIAL"])
+        .args(["log", "123", "--confirmed", "--summary", "CONFIDENTIAL"])
         .output()?;
     assert!(!err.status.success());
     let log = fs::read_to_string(fs::read_dir(logs)?.next().unwrap()?.path())?;

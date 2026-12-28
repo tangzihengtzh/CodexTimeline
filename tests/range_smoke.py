@@ -69,7 +69,7 @@ with sync_playwright() as pw:
             "cards=>cards.map(card=>Number(card.dataset.a.split(':')[2]))")
     def expect_overview(start,end):
         registered={(b['task'],b['thread']) for b in data['bindings']}
-        expected=sorted((e for e in data['events'] if (e['task'],e['thread']) in registered
+        expected=sorted((e for e in data['events'] if e['kind']!='join' and (e['task'],e['thread']) in registered
                          and start<=e['at'][:10]<=end),key=lambda e:(e['at'],e['id']))
         ids=overview_ids()
         assert ids==[e['id'] for e in expected],(start,end,'rendered',ids,'expected',len(expected))
@@ -100,8 +100,8 @@ with sync_playwright() as pw:
         start_custom(start,end);apply()
         assert expect_overview(start,end)==preset
         click('map:range:'+str(length))
-        click('map:project:2')
-        expected=sorted(e['at'][:10] for e in data["events"] if e['task']==2 and e['at'][:10]>=(NOW-timedelta(days=length-1)).date().isoformat())
+        p.locator('[data-a="map:project:2"]').dblclick()
+        expected=sorted(e['at'][:10] for e in data["events"] if e['kind']!='join' and e['task']==2 and e['at'][:10]>=(NOW-timedelta(days=length-1)).date().isoformat())
         assert dates()==expected,(length,dates(),expected)
         click("map:back")
     click('map:range:year')
@@ -111,7 +111,7 @@ with sync_playwright() as pw:
     start_custom('2026-01-01','2026-12-31');apply()
     assert overview_ids()==annual
     click('map:range:year')
-    click('map:project:1')
+    p.locator('[data-a="map:project:1"]').dblclick()
     assert '2026-01-01' in dates() and '2025-12-31' not in dates()
     p.select_option('#mapYear','2025')
     assert dates()==['2025-12-31']
@@ -132,12 +132,12 @@ with sync_playwright() as pw:
     assert "1 项任务" in p.locator('.projectCard').inner_text()
     assert p.locator('.mapBottom').inner_text().strip()=="2026.10.01 — 2026.12.20"
     layout();shot("selected-range")
-    click('map:project:1')
+    p.locator('[data-a="map:project:1"]').dblclick()
     assert p.locator('.threadLane').count()==1
     assert dates()==SAMPLES
     assert p.locator('.mapGap').all_inner_texts()==['+31 天','+30 天','+9 天','+5 天','+5 天']
     shot('selected-lane')
-    click('detail:1:2')
+    p.locator('[data-a="detail:1:2"]').dblclick()
     assert p.locator('#evt2.highlight').count()==1
     click('dismiss')
     p.evaluate("refresh(true)")

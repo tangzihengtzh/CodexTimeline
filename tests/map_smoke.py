@@ -14,7 +14,7 @@ def at(age):
 
 def task(i,p,name,title,category,status,days):
     state=dict(status=status,next="",reason="",resume="",unresolved="",follow_up="")
-    data["tasks"].append(dict(id=i,project_id=p,project=name,title=title,category=category,root="E:\\Example",
+    data["tasks"].append(dict(id=i,project_id=p,project=name,color=['','0x0E9F86','0xDD842C','0x5276D4','0xDA5675','0x9160CE'][p],title=title,category=category,root="E:\\Example",
         state=state,rev=1,created=at(120),progress=at(days),file=at(days),changed=at(days),commit=None))
 
 def thread(t,key,title,records,revoked=False):
@@ -69,27 +69,28 @@ with sync_playwright() as pw:
         })"""),"card overlap or vertical clip"
     click("page:line")
     assert page.locator(".projectCard").count()==5,errors
-    assert page.locator(".projectMap .eventCard").count()==18
-    assert page.locator(".projectMap .up").count()==12
-    assert page.locator(".projectMap .down").count()==11
+    assert page.locator(".projectMap .eventCard").count()==11
+    assert page.locator(".projectMap .up").count()==8
+    assert page.locator(".projectMap .down").count()==8
     assert page.locator(".projectMap time").last.get_attribute("datetime")==at(0)
+    assert not page.locator(".mapSlot.join,.mapSlot.leave").count()
     valid();capture("projects")
     page.evaluate("""async()=>{fixture.bindings.push({...fixture.bindings[0],task:2});await refresh(true)}""")
     assert "6 条对话" in page.locator(".mapBar").inner_text()
     page.evaluate("""async()=>{fixture.bindings.pop();await refresh(true)}""")
-    assert page.locator(".projectMap time").first.get_attribute("datetime")==at(68)
-    assert page.locator(".projectMap .eventCard").count()==18
+    assert page.locator(".projectMap time").first.get_attribute("datetime")==at(28)
+    assert page.locator(".projectMap .eventCard").count()==11
     assert not page.locator(".mapControls, #stale, #filter").count()
-    click("map:project:1")
+    page.locator('[data-a="map:project:1"]').dblclick()
     assert page.locator(".threadLane").count()==2
-    assert page.locator(".eventCard").count()==10
+    assert page.locator(".eventCard").count()==7
     assert page.locator(".threadName").last.inner_text().find("部分监测")>=0
     assert not page.locator("main").get_by_text("手动备注不属于对话").count()
     assert not page.locator("main").get_by_text("未登记").count()
     valid();capture("threads")
     page.locator(".threadBar .border").last.click()
     assert page.evaluate("last.thread")==second and page.evaluate("last.id")==1
-    click("detail:1:7")
+    page.locator('[data-a="detail:1:7"]').dblclick()
     page.locator("#detail footer .primary").click()
     assert page.evaluate("last.thread")==second
     click("dismiss")
@@ -109,16 +110,65 @@ with sync_playwright() as pw:
     assert not page.locator("#filter").count()
     page.locator('[data-a="cat"][data-value="FPGA"]').click()
     assert page.locator(".projectCard").count()==1
-    assert page.locator(".projectMap .eventCard").count()==10
+    assert page.locator(".projectMap .eventCard").count()==7
     valid()
-    click("map:project:1");assert page.locator(".eventCard").count()==10
+    page.locator('[data-a="map:project:1"]').dblclick();assert page.locator(".eventCard").count()==7
     page.evaluate("""async()=>{fixture.bindings[0].revoked='2026-01-01T00:00:00+08:00';await refresh(true)}""")
     assert '已停止监测' in page.locator(".threadName").first.inner_text()
     page.evaluate("""async()=>{fixture.events.forEach(e=>e.at=fixture.tasks[0].progress);
         fixture.bindings[0].thread_title='较长的对话标题'.repeat(12);await refresh(true)}""")
     valid()
+    # Consent changes are audit entries, even for a newly registered task without progress.
+    page.keyboard.press("Escape")
+    page.evaluate("""async()=>{
+        fixture.tasks=fixture.tasks.slice(0,1);
+        fixture.bindings=fixture.bindings.slice(0,1);
+        const base=fixture.events.find(e=>e.id===1);
+        fixture.events=[base,{...base,kind:'leave',id:2}];
+        await refresh(true);
+    }""")
+    assert page.locator(".mapCard").count()==1 and not page.locator(".mapSlot time").count()
+    assert '0 条记录' in page.locator(".mapCounts").inner_text()
+    page.locator(".projectCard").dblclick()
+    assert page.locator(".threadLane .empty").count()==1
+    click("map:back")
+    # A kickoff shares its project heading. Project history must never open a guessed chat.
+    page.evaluate("""async dates=>{
+        const base=fixture.events[0];
+        fixture.events=[
+            {...base,id:5,kind:'progress',at:dates[2],summary:'提升聚焦效果',detail:{milestone:'本轮改动'}},
+            {...base,id:4,kind:'history',at:dates[1],summary:'发布源码',thread:null,
+             detail:{scope:'project',milestone:'GitHub 提交',commit:'b'.repeat(40),signature:'Submit_20000101_0000'}},
+            {...base,id:3,kind:'progress',at:dates[0],summary:'建立工作台',
+             detail:{project_start:true,milestone:'立项'}},
+            ...fixture.events
+        ];
+        await refresh(true);
+    }""",[at(3),at(2),at(1)])
+    assert page.locator(".projectMap .mapCard").count()==3
+    assert "立项" in page.locator(".projectCard").inner_text()
+    assert page.locator(".eventCard .mapKind").all_inner_texts()==["GitHub 提交","本轮改动"]
+    assert page.locator(".projectMap time").evaluate_all("ts=>ts.map(t=>t.dateTime)")==[at(3),at(2),at(1)]
+    assert "3 条记录" in page.locator(".mapCounts").inner_text()
+    page.locator(".projectCard").dblclick()
+    assert page.locator(".threadLane .mapCard").count()==2
+    assert page.locator(".projectLane .mapCard").count()==1
+    page.locator(".projectLane .mapCard").dblclick()
+    assert 'Submit_20000101_0000' in page.locator("#evt4.highlight").inner_text()
+    assert not page.locator('#evt4 [data-a^="open:"], #detail footer [data-a^="open:"]').count()
+    assert page.locator("#detail .events article").count()==3
+    click("dismiss")
+    click("map:range:custom")
+    for key in ("from","to"):
+        page.fill(f"#rangeForm [name={key}]",at(2)[:10])
+    page.click("#rangeForm [type=submit]")
+    assert not page.locator(".threadLane").count()
+    assert page.locator(".projectLane .mapCard").count()==1
+    click("map:back")
+    assert "1 条记录" in page.locator(".mapCounts").inner_text()
+    click("map:range:all")
     page.evaluate("""async()=>{fixture.tasks=[];fixture.events=[];fixture.bindings=[];await refresh(true)}""")
     assert page.locator("main .empty").count()==1
     assert not errors,errors
-    print("PASS: branches, project and thread isolation, cross-task grouping, date ordering, active/revoked, correct chat, responsive layout, empty state")
+    print("PASS: branches, project and thread isolation, cross-task grouping, date ordering, active/revoked, correct chat, responsive layout, empty state, consent audit, kickoff, project-only history")
     browser.close()

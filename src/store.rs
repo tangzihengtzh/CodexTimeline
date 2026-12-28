@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::bail;
 use chrono::DateTime;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{fs, time::Duration};
 
@@ -12,10 +12,53 @@ pub struct Db {
 
 pub struct Registration<'a> {
     pub project: &'a str,
+    pub color: Option<&'a str>,
     pub title: &'a str,
     pub root: &'a Path,
     pub category: &'a str,
     pub thread_title: Option<&'a str>,
+}
+
+fn project_color(raw: &str) -> Result<String> {
+    let upper = raw.trim().to_ascii_uppercase();
+    let hex = upper
+        .strip_prefix("RGB(")
+        .and_then(|v| v.strip_suffix(')'))
+        .unwrap_or(&upper)
+        .strip_prefix("0X")
+        .unwrap_or_default();
+    ensure!(
+        hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+        "项目颜色须使用六位 RGB，例如 0x123456"
+    );
+    Ok(format!("0x{hex}"))
+}
+
+// Additive migration for v0.1–0.4 databases. Recheck under the write lock in
+// case another process (e.g. a CLI registration) upgraded the same file first.
+fn install_project_colors(c: &mut Connection) -> Result<()> {
+    fn installed(c: &Connection) -> rusqlite::Result<bool> {
+        c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('projects') WHERE name='color')",
+            [],
+            |r| r.get(0),
+        )
+    }
+    if !installed(c)? {
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !installed(&tx)? {
+            tx.execute_batch(
+                "ALTER TABLE projects ADD COLUMN color TEXT NOT NULL DEFAULT '0x5276D4'
+                 CHECK(color GLOB '0x[0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F][0-9A-F]');
+                 UPDATE projects SET color=CASE (id-1)%8
+                     WHEN 1 THEN '0x0E9F86' WHEN 2 THEN '0xDD842C' WHEN 3 THEN '0x9160CE'
+                     WHEN 4 THEN '0xDA5675' WHEN 5 THEN '0x188EBA' WHEN 6 THEN '0x759638'
+                     WHEN 7 THEN '0xB66B4C' ELSE '0x5276D4' END;",
+            )?;
+        }
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -82,7 +125,7 @@ fn require_binding(c: &Connection, id: i64, thread: &str) -> Result<()> {
 impl Db {
     pub fn open(dir: &Path) -> Result<Self> {
         fs::create_dir_all(dir)?;
-        let c = Connection::open(dir.join("timeline.db"))?;
+        let mut c = Connection::open(dir.join("timeline.db"))?;
         c.busy_timeout(Duration::from_secs(10))?;
         c.pragma_update(None, "foreign_keys", "ON")?;
         c.pragma_update(None, "journal_mode", "WAL")?;
@@ -99,6 +142,7 @@ impl Db {
             title TEXT NOT NULL,
             PRIMARY KEY(project,thread))",
         )?;
+        install_project_colors(&mut c)?;
         Ok(Self { c, dir: dir.into() })
     }
     pub fn register(&mut self, a: Registration<'_>, thread: &str, consent: bool) -> Result<i64> {
@@ -110,18 +154,38 @@ impl Db {
         let tx = self
             .c
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "INSERT OR IGNORE INTO projects(name,root,category) VALUES (?,?,?)",
-            params![a.project.trim(), root, a.category.trim()],
-        )?;
-        let (project, name): (i64, String) =
-            tx.query_row("SELECT id,name FROM projects WHERE root=?", [&root], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })?;
-        ensure!(
-            name == a.project.trim(),
-            "此目录已经登记为「{name}」，请沿用项目名"
-        );
+        let color = a.color.map(project_color).transpose()?;
+        let existing = tx
+            .query_row(
+                "SELECT id,name,color FROM projects WHERE root=?",
+                [&root],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let project = if let Some((id, name, saved)) = existing {
+            ensure!(
+                name == a.project.trim(),
+                "此目录已经登记为「{name}」，请沿用项目名"
+            );
+            ensure!(
+                color.is_none_or(|c| c == saved),
+                "该项目的颜色为 {saved}，请沿用项目颜色或在项目库修改"
+            );
+            id
+        } else {
+            let color = color.context("新项目必须指定 RGB 颜色，例如 --color '0x123456'")?;
+            tx.execute(
+                "INSERT INTO projects(name,root,category,color) VALUES (?,?,?,?)",
+                params![a.project.trim(), root, a.category.trim(), color],
+            )?;
+            tx.last_insert_rowid()
+        };
         let at = now();
         tx.execute("INSERT OR IGNORE INTO tasks(project,title,state,created,status_changed) VALUES (?1,?2,?3,?4,?4)",params![project,a.title.trim(),serde_json::to_string(&State::default())?,at])?;
         let id = tx.query_row(
@@ -132,6 +196,15 @@ impl Db {
         bind(&tx, id, thread, a.thread_title)?;
         tx.commit()?;
         Ok(id)
+    }
+    pub fn set_project_color(&self, project: i64, previous: &str, color: &str) -> Result<()> {
+        let color = project_color(color)?;
+        let changed = self.c.execute(
+            "UPDATE projects SET color=?1 WHERE id=?2 AND color=?3",
+            params![color, project, previous],
+        )?;
+        ensure!(changed == 1, "项目或颜色已变化，请刷新后重试");
+        Ok(())
     }
     pub fn link(
         &mut self,
@@ -172,8 +245,8 @@ impl Db {
     }
     pub fn mine(&self, thread: &str) -> Result<Vec<Value>> {
         validate_thread(thread)?;
-        let mut stmt=self.c.prepare("SELECT t.id,p.name,p.root,t.title,b.revoked,t.rev,n.title FROM bindings b JOIN tasks t ON b.task=t.id JOIN projects p ON t.project=p.id LEFT JOIN thread_titles n ON n.project=p.id AND n.thread=b.thread WHERE b.thread=? ORDER BY t.id")?;
-        let rs=stmt.query_map([thread],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"project":r.get::<_,String>(1)?,"root":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?,"stopped":r.get::<_,Option<String>>(4)?.is_some(),"rev":r.get::<_,i64>(5)?,"thread_title":r.get::<_,Option<String>>(6)?})))?;
+        let mut stmt=self.c.prepare("SELECT t.id,p.name,p.root,t.title,b.revoked,t.rev,n.title,p.id,p.color FROM bindings b JOIN tasks t ON b.task=t.id JOIN projects p ON t.project=p.id LEFT JOIN thread_titles n ON n.project=p.id AND n.thread=b.thread WHERE b.thread=? ORDER BY t.id")?;
+        let rs=stmt.query_map([thread],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"project":r.get::<_,String>(1)?,"root":r.get::<_,String>(2)?,"title":r.get::<_,String>(3)?,"stopped":r.get::<_,Option<String>>(4)?.is_some(),"rev":r.get::<_,i64>(5)?,"thread_title":r.get::<_,Option<String>>(6)?,"project_id":r.get::<_,i64>(7)?,"color":r.get::<_,String>(8)?})))?;
         Ok(rs.collect::<Result<Vec<_>, _>>()?)
     }
     pub fn root(&self, id: i64) -> Result<String> {
@@ -359,7 +432,7 @@ impl Db {
     }
     pub fn snapshot(&self, id: Option<i64>) -> Result<Value> {
         let tx = self.c.unchecked_transaction()?;
-        let tasks=rows(&tx,"SELECT json_object('id',t.id,'title',t.title,'project_id',p.id,'project',p.name,'category',p.category,'root',p.root,
+        let tasks=rows(&tx,"SELECT json_object('id',t.id,'title',t.title,'project_id',p.id,'project',p.name,'color',p.color,'category',p.category,'root',p.root,
             'state',json(t.state),'rev',t.rev,'created',t.created,'progress',t.last_progress,'file',t.last_file_change,'commit',t.last_commit,
             'changed',t.status_changed) FROM tasks t JOIN projects p ON t.project=p.id WHERE ?1 IS NULL OR t.id=?1 ORDER BY coalesce(t.last_progress,t.created) DESC,t.id DESC",id)?;
         ensure!(id.is_none() || !tasks.is_empty(), "找不到任务");

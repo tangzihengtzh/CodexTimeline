@@ -1,8 +1,8 @@
-/* Timeline drill-down. Cards come from granted task/thread pairs, never from the
-   filesystem, current conversation, activity hooks, or manual task notes. */
+/* Timeline drill-down. Project history has no chat attribution. A chat lane
+   only contains events from its own registered task/thread pairs. */
 const mapView=(()=>{
     let mode=localStorage.getItem('timeline-mode')==='grid'?'grid':'map';
-    let projectId=0, spacing=1, temporaryGrid=false;
+    let projectId=0, focusedProject=0, spacing=1, temporaryGrid=false;
     const isDiagram=()=>mode==='map'&&!temporaryGrid;
     const positions=new Map(), folded=new Set();
     const cmp=(a,b)=>a.at.localeCompare(b.at)||a.id-b.id;
@@ -29,7 +29,7 @@ const mapView=(()=>{
         }).join('');
         let yearPicker='';
         if(span==='year'){
-            const years=unique([today().slice(0,4),bounds.from.slice(0,4),...db.events.filter(e=>e.thread).map(e=>e.at.slice(0,4))]).sort().reverse();
+            const years=unique([today().slice(0,4),bounds.from.slice(0,4),...db.events.filter(e=>e.thread||projectHistory(e)).map(e=>e.at.slice(0,4))]).sort().reverse();
             yearPicker=`<select id="mapYear" aria-label="年份">${years.map(y=>`<option value="${esc(y)}" ${bounds.from.startsWith(y)?'selected':''}>${esc(y)} 年</option>`).join('')}</select>`;
         }
         return `<div class="rangePicker" role="group" aria-label="时间范围">
@@ -45,7 +45,7 @@ const mapView=(()=>{
     }
     function chooseDates(){
         const current=custom||windowDates();
-        const first=minTime(db.events.filter(e=>e.thread&&(!projectId||task(e.task)?.project_id===projectId)).map(e=>e.at))?.slice(0,10);
+        const first=minTime(db.events.filter(e=>(e.thread||projectHistory(e))&&(!projectId||task(e.task)?.project_id===projectId)).map(e=>e.at))?.slice(0,10);
         const from=current?.from||first||day(today(),-29),to=current?.to||today();
         document.body.append(el('toast'));
         modal.oncancel=null;
@@ -83,11 +83,13 @@ const mapView=(()=>{
                 return date>=bounds.from&&date<=bounds.to;
             }):t.events;
             const matched=new Set(events.map(e=>e.thread));
-            const links=t.links.filter(b=>matched.has(b.thread));
-            if(!links.length)continue;
-            const p=projects.get(t.project_id)||{id:t.project_id,name:t.project,category:t.category,tasks:[],threads:new Map()};
+            const links=bounds?t.links.filter(b=>matched.has(b.thread)):t.links;
+            const history=events.filter(projectHistory);
+            if(!links.length&&!history.length)continue;
+            const p=projects.get(t.project_id)||{id:t.project_id,name:t.project,color:t.color,category:t.category,tasks:[],history:[],threads:new Map()};
             projects.set(p.id,p);
             p.tasks.push(t);
+            p.history.push(...history);
             for(const b of links){
                 const thread=p.threads.get(b.thread)||{key:b.thread,links:[],tasks:[],events:[]};
                 thread.links.push(b);thread.tasks.push(t);
@@ -103,8 +105,8 @@ const mapView=(()=>{
             const threads=[...p.threads.values()];
             for(const c of threads){
                 c.events.sort(cmp);
-                c.first=c.events[0].at;
-                c.last=c.events.at(-1).at;
+                c.first=c.events[0]?.at||minTime(c.links.map(b=>b.granted));
+                c.last=c.events.at(-1)?.at||c.first;
                 c.current=c.links.find(b=>!b.revoked);
                 c.title ||= c.tasks.map(t=>t.title).join(' · ');
             }
@@ -117,23 +119,25 @@ const mapView=(()=>{
                 if(ordinal>1)c.title+=` · ${ordinal}`;
             }
             p.threads=threads.sort((a,b)=>b.last.localeCompare(a.last));
-            p.events=threads.flatMap(c=>c.events);
-            p.first=minTime(threads.map(c=>c.first));
-            p.live=threads.some(c=>c.current);
+            p.history.sort(cmp);
+            p.events=p.history.concat(threads.flatMap(c=>c.events));
+            p.first=minTime(p.events.map(e=>e.at))||minTime(threads.map(c=>c.first));
+            p.live=p.tasks.some(t=>t.links.some(b=>!b.revoked));
         }
         return [...projects.values()];
     }
     const tab=(id,icon,name,active)=>button(`map:${id}`,icon,name,active?'on':'',name,`aria-pressed="${active}"`);
     const label=(icon,value)=>`<span>${ico(icon,14)}${esc(value)}</span>`;
     const ellipsis=(cls,text)=>`<span class="${cls}" title="${esc(text)}">${esc(text)}</span>`;
-    function projectPoint(p){
+    function projectPoint(p,start){
         const s=p.tasks.map(t=>t.state.status);
         const status=['blocked','ready','active','waiting','paused','done'].find(v=>s.includes(v))||'active';
         const tone=p.live?status:'paused';
-        const summary=p.tasks.map(t=>t.title).join(' · ');
+        const summary=start?start.summary:p.tasks.map(t=>t.title).join(' · ');
+        const category=[start&&eventLabel(start),p.category].filter(Boolean).join(' · ')||'项目';
         return {
-            at:p.first,headerOnly:true,tone,action:`map:project:${p.id}`,type:'project',label:p.name+'，查看对话时间线',
-            body:`<span class="spread">${label('folder',p.category||'项目')}${p.live?badge(status):'<small>已停止监测</small>'}</span>
+            projectId:p.id,color:p.color,at:p.first,headerOnly:!start,tone,action:`map:project:${p.id}`,type:'project',label:[p.name,start&&eventLabel(start),'查看对话时间线'].filter(Boolean).join('，'),
+            body:`<span class="spread">${label('folder',category)}${p.live?badge(status):'<small>已停止监测</small>'}</span>
             ${ellipsis('mapTitle',p.name)}
             ${ellipsis('mapSummary',summary)}
             <span class="mapFoot">${label('talk',p.threads.length+' 条对话')}<small>${p.tasks.length} 项任务</small>${ico('right',15)}</span>`
@@ -142,11 +146,11 @@ const mapView=(()=>{
     function eventPoint(e,showProject=false){
         const t=task(e.task),s=e.detail?.state?.status;
         const tone= e.kind==='status'&&s ? s : e.kind;
-        const labelText=e.kind==='join'?'加入监测':e.kind==='leave'?'停止监测':kinds[e.kind];
+        const labelText=eventLabel(e);
         const owner=showProject?t.project:(e.signature||t.title);
         const identity=showProject?[t.project,t.title,e.signature].filter(Boolean).join(' · '):owner;
         return {
-            at:e.at,tone,action:`detail:${e.task}:${e.id}`,type:'event',label:[showProject?t.project:'',labelText,e.summary].filter(Boolean).join(' · '),
+            projectId:t.project_id,color:t.color,at:e.at,tone,action:`detail:${e.task}:${e.id}`,type:'event',label:[showProject?t.project:'',labelText,e.summary].filter(Boolean).join(' · '),
             body:`<span class="spread"><span class="mapKind"><i></i>${esc(labelText)}</span>${s?`<small>${statuses[s]}</small>`:''}</span>
             ${ellipsis('mapSummary',e.summary)}
             <span class="mapFoot"><span class="clip" title="${esc(identity)}">${esc(owner)}</span>${ico('right',14)}</span>`
@@ -168,7 +172,7 @@ const mapView=(()=>{
             const text=(sameDate&&(lastEvent||next))?clock:repeats?`${date.slice(5)} ${clock}`:date;
             const elapsed=i?age(points[i-1].at)-age(p.at):0;
             if(!p.headerOnly)lastEvent=p.at;
-            return `<div class="mapSlot ${above?'up':'down'} ${p.tone}">
+            return `<div class="mapSlot ${above?'up':'down'} ${i%4>=2?'outerSlot':''} ${p.tone}" data-project-id="${p.projectId}" style="--project-color:${projectColors.css(p.color)}">
                 ${elapsed>1?`<span class="mapGap">+${elapsed} 天</span>`:''}
                 <div class="mapBranch">
                     <svg viewBox="0 0 46 44" fill="none" preserveAspectRatio="none" aria-hidden="true">
@@ -177,41 +181,46 @@ const mapView=(()=>{
                 </div>
                 <i class="mapDot"></i>
                 ${p.headerOnly?'':`<time title="${stamp(p.at)}" datetime="${esc(p.at)}">${esc(text)}</time>`}
-                <button class="mapCard ${p.type}Card" data-a="${p.action}" aria-label="${esc(p.label)}">${p.body}</button>
+                <div class="mapLift"><button class="mapCard ${p.type}Card" data-a="${p.action}" aria-label="${esc(p.label)}">${p.body}</button></div>
             </div>`;
         }).join('');
         return `<div class="mapViewport ${solo?'projectMap':'eventMap'}" data-key="${key}" tabindex="0" aria-label="时间线">
-            <div class="mapTrack" style="--spacing:${spacing}"><div class="mapAxis"></div>${slots}</div>
+            <div class="mapTrack${points.length>=10?' dense':''}" style="--spacing:${spacing}"><div class="mapAxis"></div>${slots}</div>
         </div>`;
     }
     function periodLabel(from,to){
         return fmt(from)===fmt(to)?fmt(from):fmt(from)+' — '+fmt(to);
     }
     function overview(projects){
-        // One chronological stream regardless of the chosen range or how many projects matched.
-        // Project headings introduce the first visible event, without adding a dated event.
-        const byTask=new Map(),threads=new Set();
+        // Share the first slot with an explicit kickoff. Empty projects still
+        // have an entry into their lanes, without a dated progress event.
+        const threads=new Set(),points=[];
+        let count=0;
         for(const p of projects){
-            for(const t of p.tasks)byTask.set(t.id,p);
             for(const c of p.threads)threads.add(c.key);
-        }
-        const records=projects.flatMap(p=>p.events).sort(cmp);
-        const points=[],introduced=new Set();
-        for(const e of records){
-            const p=byTask.get(e.task);
-            if(!introduced.has(p.id)){
-                introduced.add(p.id);
-                points.push(projectPoint(p));
+            count+=p.events.length;
+            const first=p.events.sort(cmp)[0];
+            const start=first?.detail?.project_start?first:null;
+            points.push({...projectPoint(p,start),id:first?.id||0});
+            for(const e of p.events){
+                if(e!==start)points.push({...eventPoint(e,projects.length>1),id:e.id});
             }
-            points.push(eventPoint(e,projects.length>1));
         }
+        points.sort(cmp);
+        const dated=points.filter(p=>!p.headerOnly);
         return `<section class="mapPanel panel">
-        <div class="mapBar"><div class="mapCounts"><b>${projects.length} 个项目</b><span>${threads.size} 条对话</span><span>${records.length} 条记录</span></div></div>
+        <div class="mapBar overviewBar"><div class="mapCounts"><b>${projects.length} 个项目</b><span>${threads.size} 条对话</span><span>${count} 条记录</span></div>
+            <button id="mapFocus" data-a="map:unfocus" hidden><i></i><b class="clip"></b>${ico('close',14)}</button>
+        </div>
         ${diagram(points,'projects',true)}
-        <div class="mapBottom"><span>${ico('date',15)} ${periodLabel(records[0].at,records.at(-1).at)}</span></div></section>`;
+        ${count?`<div class="mapBottom"><span>${ico('date',15)} ${periodLabel(dated[0].at,dated.at(-1).at)}</span></div>`:''}</section>`;
     }
     function conversations(p){
         return `<div class="mapTrail">${button('map:back','back','全部项目','border')}<b class="clip" title="${esc(p.name)}">${esc(p.name)}</b><span>${p.threads.length} 条对话</span></div>`+
+        (p.history.length?`<section class="panel mapPanel projectLane">
+            <div class="mapBar"><b>项目节点</b><span>${p.history.length} 条记录</span></div>
+            ${diagram(p.history.map(e=>eventPoint(e)),'history-'+p.id)}
+        </section>`:'')+
         p.threads.map(c=>{
             const id=c.current?.task||c.links[0].task;
             const key='lane-'+p.id+'-'+c.key, closed=folded.has(key);
@@ -222,7 +231,7 @@ const mapView=(()=>{
                 <div class="mapBar threadBar">
                     ${button('map:fold:'+key,closed?'right':'down','','icon',closed?'展开此对话':'收起此对话',`aria-expanded="${!closed}"`)}
                     <div class="threadName"><b class="clip" title="${esc(c.title)}">${esc(c.title)}</b>
-                        <span class="clip">${name} · ${c.events.length} 条记录${multiple?' · '+c.tasks.length+' 项任务':''} · ${periodLabel(c.events[0]?.at||c.first,c.last)}</span>
+                        <span class="clip">${name} · ${c.events.length} 条记录${multiple?' · '+c.tasks.length+' 项任务':''} · ${periodLabel(c.first,c.last)}</span>
                     </div>
                     ${jump(task(id),c.key,'原对话','border')}
                 </div>
@@ -237,6 +246,7 @@ const mapView=(()=>{
         if(grid)return head+`<div class="gridFilters">${filters()}</div>`+timelineGrid(ts);
         const bounds=windowDates();
         const projects=group(ts,bounds);
+        if(focusedProject&&!projects.some(p=>p.id===focusedProject))focusedProject=0;
         const current=projects.find(p=>p.id===projectId);
         const top=`<div class="mapTools">${rangeTools(bounds)}
             <label class="mapScale"><span>节点间距</span>${select('mapSpace',{1:'紧凑',1.35:'标准',1.8:'宽松'},spacing)}</label></div>`;
@@ -251,11 +261,35 @@ const mapView=(()=>{
         return head+top+(projects.length?overview(projects):noResults);
     }
     function reset(){
-        projectId=0;temporaryGrid=false;
+        projectId=0;focusedProject=0;temporaryGrid=false;
         discardPosition=true;
         positions.clear();
     }
-    function back(){if(projectId){projectId=0;render();main.scrollTop=0;}}
+    // Keep the clicked element and the scroll position intact between native clicks.
+    // Equal colors, project names or shared threads must never merge two projects.
+    function focusProject(id){
+        const chip=el('mapFocus');
+        if(!chip)return;
+        const t=id&&db.tasks.find(t=>t.project_id===id);
+        focusedProject=t?id:0;
+        chip.hidden=!t;
+        if(t){
+            chip.style.setProperty('--project-color',projectColors.css(t.color));
+            chip.querySelector('b').textContent=t.project;
+            chip.title='取消聚焦 · '+t.project+' #'+id;
+            chip.setAttribute('aria-label',chip.title);
+        }
+        for(const slot of main.querySelectorAll('.projectMap .mapSlot')){
+            const selected=+slot.dataset.projectId===focusedProject;
+            slot.classList.toggle('focused',selected);
+            slot.classList.toggle('subdued',!!focusedProject&&!selected);
+            slot.querySelector('.mapCard').setAttribute('aria-pressed',String(selected));
+        }
+    }
+    function back(){
+        if(projectId){projectId=0;render();main.scrollTop=0;}
+        else if(focusedProject)focusProject(0);
+    }
     function action(v,extra){
         switch(v){
             case 'diagram':case 'grid':
@@ -265,24 +299,67 @@ const mapView=(()=>{
                 if(extra==='year'&&span!=='year')selectedYear='';
                 applySpan(extra);return;
             case 'project':projectId=+extra;main.scrollTop=0;break;
+            case 'unfocus':focusProject(0);return;
             case 'back':back();return;
             case 'fold':if(folded.has(extra))folded.delete(extra);else folded.add(extra);break;
         }
         render();
     }
+    // Preserve the slot at the centre, or the user's chosen end. A wider
+    // monitor may temporarily fit everything and clamp scrollLeft to zero.
+    const geometry=new WeakMap();
+    function rememberAxis(v){
+        const m=geometry.get(v),left=v.scrollLeft;
+        if(!m||m.width!==v.clientWidth||m.extent!==v.scrollWidth||
+            m.extent<=m.width+2||left===m.left)return;
+        m.left=left;
+        const center=(left+m.width/2-m.pad)/m.step;
+        positions.set(v.dataset.key,left<=2?0:left+m.width>=m.extent-2?-1:center);
+    }
+    function fitAxis(v){
+        const slot=v.querySelector('.mapSlot'),width=v.clientWidth,extent=v.scrollWidth;
+        if(!slot||!width)return;
+        const pad=slot.offsetLeft,step=slot.getBoundingClientRect().width;
+        const anchor=positions.get(v.dataset.key)||0;
+        v.scrollLeft=anchor===-1?extent:anchor>0?pad+anchor*step-width/2:0;
+        geometry.set(v,{width,extent,pad,step,left:v.scrollLeft});
+    }
+    const resize=new ResizeObserver(changes=>{
+        for(const {target} of changes)if(target.isConnected)fitAxis(target);
+    });
     function remember(){
+        resize.disconnect();
         if(discardPosition){discardPosition=false;return}
-        document.querySelectorAll('.mapViewport').forEach(v=>{
-            const atEnd=v.scrollWidth>v.clientWidth+2&&v.scrollLeft+v.clientWidth>=v.scrollWidth-2;
-            positions.set(v.dataset.key,atEnd?-1:v.scrollLeft);
-        });
+        document.querySelectorAll('.mapViewport').forEach(rememberAxis);
     }
     function restore(){
+        if(el('mapFocus'))focusProject(focusedProject);
         document.querySelectorAll('.mapViewport').forEach(v=>{
-            const left=positions.get(v.dataset.key)||0;
-            v.scrollLeft=left===-1?v.scrollWidth:left;
-            let start;
+            fitAxis(v);
+            resize.observe(v);
+            v.onscroll=()=>rememberAxis(v);
+            const overview=v.classList.contains('projectMap');
+            let start,dragged=false;
+            v.onclick=e=>{
+                // Keyboard activation (Enter) and assistive technology keep the native action.
+                if(e.detail===0)return;
+                const card=e.target.closest('.mapCard');
+                if(card)e.stopPropagation();
+                if(dragged||!overview||!e.target.closest('.mapTrack'))return;
+                focusProject(card?+card.closest('.mapSlot').dataset.projectId:0);
+            };
+            v.ondblclick=e=>{
+                const card=e.target.closest('.mapCard');
+                if(card&&!dragged)act(card).catch(fail);
+            };
+            v.onkeydown=e=>{
+                if(overview&&e.key===' '&&e.target.matches('.mapCard')){
+                    e.preventDefault();
+                    if(!e.repeat)focusProject(+e.target.closest('.mapSlot').dataset.projectId);
+                }
+            };
             v.onpointerdown=e=>{
+                dragged=false;
                 if(e.button===0&&e.pointerType!=='touch'&&e.target.closest('.mapTrack')&&v.scrollWidth>v.clientWidth){
                     start={x:e.clientX,left:v.scrollLeft};
                 }
@@ -292,7 +369,7 @@ const mapView=(()=>{
                 const dx=e.clientX-start.x;
                 if(Math.abs(dx)<6&&!v.hasPointerCapture(e.pointerId))return;
                 v.setPointerCapture(e.pointerId);
-                v.scrollLeft=start.left-dx;ignoreClick=Date.now()+200;
+                dragged=true;v.scrollLeft=start.left-dx;
             };
             v.onpointerup=v.onpointercancel=()=>{start=null};
         });

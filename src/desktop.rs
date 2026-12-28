@@ -56,6 +56,11 @@ fn request(db: &mut Db, req: &Value) -> Result<Value> {
             ensure!(e.rev.is_some(), "请刷新任务后再编辑");
             db.update(id, None, e)?;
         }
+        "projectColor" => db.set_project_color(
+            req["project_id"].as_i64().context("缺少项目编号")?,
+            req["previous"].as_str().context("缺少原颜色")?,
+            req["color"].as_str().context("请选择项目颜色")?,
+        )?,
         "register" => {
             ensure!(req["consent"] == true, "请明确勾选是否登记");
             let label = req["thread_title"]
@@ -68,6 +73,7 @@ fn request(db: &mut Db, req: &Value) -> Result<Value> {
             let get = |key: &str| req[key].as_str().unwrap_or("").trim();
             let a = Registration {
                 project: get("project"),
+                color: req["color"].as_str(),
                 title: get("title"),
                 category: get("category"),
                 thread_title: label,
@@ -188,7 +194,12 @@ impl Desktop {
             "uiError" => {
                 let file = req["file"]
                     .as_str()
-                    .filter(|s| matches!(*s, "app.js" | "map.js" | "settings.js" | "errors.js"))
+                    .filter(|s| {
+                        matches!(
+                            *s,
+                            "app.js" | "colors.js" | "map.js" | "settings.js" | "errors.js"
+                        )
+                    })
                     .unwrap_or("ui");
                 let category = req["kind"]
                     .as_str()
@@ -283,6 +294,7 @@ fn run() -> Result<()> {
                 "/"=>("text/html",include_str!("../ui/index.html")),
                 "/style.css"=>("text/css",include_str!("../ui/style.css")),
                 "/app.js"=>("text/javascript",include_str!("../ui/app.js")),
+                "/colors.js"=>("text/javascript",include_str!("../ui/colors.js")),
                 "/settings.css"=>("text/css",include_str!("../ui/settings.css")),
                 "/settings.js"=>("text/javascript",include_str!("../ui/settings.js")),
                 "/errors.js"=>("text/javascript",include_str!("../ui/errors.js")),
@@ -394,4 +406,39 @@ fn main() {
             );
         }
     }
+}
+
+#[test]
+fn project_color_messages_preserve_task_links() -> Result<()> {
+    let home = tempfile::TempDir::new()?;
+    let root = tempfile::TempDir::new()?;
+    let mut db = Db::open(home.path())?;
+    let mut create = json!({
+        "action":"register", "root":root.path(), "project":"工具", "title":"调试",
+        "thread":"codex://threads/00000000-0000-4000-8000-000000000001", "consent":true
+    });
+    assert!(request(&mut db, &create).is_err());
+    create["color"] = json!("0x018AFE");
+    let task = request(&mut db, &create)?;
+    request(
+        &mut db,
+        &json!({
+            "action":"register", "id":task, "consent":true,
+            "thread":"codex://threads/00000000-0000-4000-8000-000000000002"
+        }),
+    )?;
+    let load = json!({"action":"load"});
+    let before = request(&mut db, &load)?;
+    let update = json!({
+        "action":"projectColor", "project_id":before["tasks"][0]["project_id"],
+        "previous":"0x018AFE", "color":"0xABCDEF"
+    });
+    request(&mut db, &update)?;
+    assert!(request(&mut db, &update).is_err());
+    let after = request(&mut db, &load)?;
+    assert_eq!(after["tasks"][0]["color"], "0xABCDEF");
+    assert_eq!(after["bindings"].as_array().unwrap().len(), 2);
+    assert_eq!(before["bindings"], after["bindings"]);
+    assert_eq!(before["events"], after["events"]);
+    Ok(())
 }

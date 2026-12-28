@@ -2,9 +2,9 @@
 
 [简体中文](README.md) · **English** · [Changelog (Chinese)](CHANGELOG.md) · [MIT license](LICENSE)
 
-Codex Timeline is a Windows desktop app for picking up work across Codex conversations. Open a project to see what changed, which decisions were made, and what needs attention next. Select an event to return to the conversation where it happened.
+Codex Timeline is a Windows desktop app for picking up work across Codex conversations. Open a project to see what changed, which decisions were made, and what needs attention next. Open an event and follow its link to return to the original conversation.
 
-![A project timeline with separate lanes for acquisition debugging and hardware testing](docs/images/timeline.png)
+![Project focus on the main timeline, with blue gradient shadows under the selected cards](docs/images/timeline.png)
 
 *The interface is in Simplified Chinese. The screenshot uses synthetic projects and conversations from the UI tests.*
 
@@ -33,25 +33,32 @@ You can use the desktop app on its own. To let Codex offer to track ongoing work
 .\dist\connect.ps1 -Connect
 ```
 
-For an extracted package, run `.\connect.ps1 -Connect` inside the package folder. This installs the user-level `progress-tracker` skill and adds a managed block to your Codex `AGENTS.md`. Open a new Codex conversation to load the rules. Run the command again if you move the folder. Running the script without `-Connect` only generates a sample hook configuration. Hooks stay off by default.
+For an extracted package, run `.\connect.ps1 -Connect` inside the package folder. This installs the user-level `progress-tracker` skill and adds or updates a managed block to your Codex `AGENTS.md`. Open a new Codex conversation to load the rules. Run the command again if you move the folder or upgrade to v0.6.0 to refresh both the rules and the skill. Running the script without `-Connect` only generates a sample hook configuration. Hooks stay off by default.
 
 ## Track your first task
 
-1. Choose **登记任务** (Register task). Select the project directory, enter the task name, paste a local Codex conversation link, and confirm consent. For an existing task, use **关联对话** (Link conversation). Each task and conversation pair requires separate consent.
+1. Choose **登记任务** (Register task). Select the project directory, choose an RGB color for a new project, enter the task name, paste a local Codex conversation link, and confirm consent. For an existing task, use **关联对话** (Link conversation). Each task and conversation pair requires separate consent.
 2. Open the task and select **记录进度** (Record progress). Write a short result and the next step. For a waiting task, add the reason, what would let work resume, and an optional follow-up date. Reminders appear in the app.
-3. Open **时间线** (Timeline) to review related work. Select an event to view its task history. Use **原对话** (Original conversation) to reopen the chat in Codex, or **新对话接手** (Hand off to a new conversation) to review a prefilled prompt before sending it.
+3. Open **时间线** (Timeline) to review related work. Double-click an event in the map to view its task history. Use **原对话** (Original conversation) to reopen the chat in Codex, or **新对话接手** (Hand off to a new conversation) to review a prefilled prompt before sending it.
 4. Choose **停止监测** (Stop tracking) to revoke one link. Existing records remain available. A new conversation in the same directory needs its own approval.
+
+**Agree on milestones with Codex.** Linking a conversation grants access to the task. Tell Codex which result to record, or agree on a milestone in advance. Routine debugging, tests, status changes and Git commits do not automatically add cards. Keep implementation details in Git and `CHANGELOG.md`.
 
 If a chat link no longer opens, copy the recorded `Submit_YYYYMMDD_HHMM` identifier into Codex chat search. Results depend on the client's index. Verified commit links require the separate `git-changelog-signature` skill, Git, and Python.
 
 ## Explore the timeline
 
-- **导图 (Map)** shows events in chronological order across projects. Open a project to see a lane for each linked conversation. Drag to pan, adjust card spacing, and press Esc to return. Labels show gaps in days even when the spacing is compact.
+- **导图 (Map)** shows events in chronological order across projects. Click a project or event card to highlight every card with that project ID using a gradient shadow in the project color. Other projects fade, even if they use the same color. Click blank space or press Esc to clear focus. Double-click a project for separate conversation lanes or an event to see its details. Keyboard users can press Space to highlight and Enter to open. Drag to pan, adjust card spacing, and press Esc to return. Labels show gaps in days even when the spacing is compact.
+- **Milestones** exclude consent changes. A kickoff can share the project title card. Project history appears separately from conversations when there is no chat attribution. Use the full date range to see projects awaiting their first milestone.
+- **Project colors** apply to both existing and future map cards. Choose a swatch, use the color picker, or type a value such as `0x123456` or `RGB(0x123456)`. Existing projects receive an initial color on upgrade. Change it by clicking the swatch next to the name in **项目库** (Project library).
 - **Date ranges** include all time, the last 7, 30, or 90 days, a calendar year, and inclusive custom dates. Rolling ranges include today in local time. Confirmed historical entries appear on the dates they occurred.
 - **表格 (Table)** includes manual notes and offers separate status filters. Scroll to change the time scale, drag to pan, and click a date or event for details. The overview heatmap opens this view for the selected day.
+- **Window layout** adapts to the available space when you resize the window or switch displays. Wider windows show more records. Tall views let summaries use more lines and stagger dense cards across two rows on each side of the axis. Your chosen zoom, date range, project focus, and viewing position are preserved.
 - **Search and display** use Ctrl+K for global search and Ctrl+wheel or Ctrl+plus/minus for zoom. Ctrl+0 resets zoom. Settings include themes, tray mode, and startup at sign-in. Tray mode and startup are off by default.
 
 ## Command line
+
+Include `--color '0x123456'` with `register` when creating a project. Choose your own six hexadecimal digits. Additional tasks in the same project inherit its color.
 
 Run these examples from the package folder. Replace `1` with an existing task ID. Conversation-specific commands use the `CODEX_THREAD_ID` supplied by Codex.
 
@@ -62,10 +69,10 @@ Run these examples from the package folder. Replace `1` with an existing task ID
 .\progress.exe show 1
 ```
 
-For an authorized task, read the current revision with `show` before writing. Replace `0` below with that revision. If another writer has updated the task, review the new state before retrying.
+As of v0.6.0, `log` and `attach` require `--confirmed`. Use it only for a milestone the user has explicitly approved. Read the current revision with `show` before writing. Replace `0` below with that revision. If another writer has updated the task, review the new state before retrying.
 
 ```powershell
-.\progress.exe log 1 --rev 0 --summary "Verified the data import" --next "Check duplicate rows"
+.\progress.exe log 1 --confirmed --rev 0 --summary "Verified the data import" --next "Check duplicate rows"
 ```
 
 ## Local data and privacy
@@ -94,8 +101,10 @@ cargo test --release --locked
 cargo clippy --release --locked --all-targets -- -D warnings
 python -X utf8 tests/ui_smoke.py
 python -X utf8 tests/map_smoke.py
+python -X utf8 tests/color_smoke.py
 python -X utf8 tests/range_smoke.py
 python -X utf8 tests/dense_smoke.py
+python -X utf8 tests/resize_smoke.py
 python -X utf8 tests/settings_smoke.py
 python -X utf8 tests/signature_smoke.py
 ```

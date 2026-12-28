@@ -26,6 +26,9 @@ enum Cmd {
         root: PathBuf,
         #[arg(long)]
         project: String,
+        /// 新项目必填，例如 '0x123456'。已有项目省略时继承原色
+        #[arg(long)]
+        color: Option<String>,
         #[arg(long)]
         task: String,
         #[arg(long, default_value = "")]
@@ -59,11 +62,14 @@ enum Cmd {
     },
     /// 查看任务现场、时间线与关联对话
     Show { id: i64 },
-    /// 登记实质进展、决策、状态或备注
+    /// 写入与用户约定的进度节点
     Log {
         id: i64,
         #[command(flatten)]
         fields: Box<Fields>,
+        /// 已获用户明确同意记录这一节点
+        #[arg(long, required = true)]
+        confirmed: bool,
     },
     /// 仅补录当前已登记对话经用户核对的历史摘要，不改变当前现场
     Backfill {
@@ -78,6 +84,9 @@ enum Cmd {
         id: i64,
         #[arg(default_value = "HEAD")]
         reference: String,
+        /// 已获用户明确同意将此提交作为进度节点
+        #[arg(long, required = true)]
+        confirmed: bool,
     },
     /// 打开目标任务最近关联对话，或指定 --thread、--new
     Open {
@@ -196,6 +205,7 @@ fn execute(cmd: Cmd) -> Result<Value> {
         Cmd::Register {
             root,
             project,
+            color,
             task,
             category,
             thread_title,
@@ -205,6 +215,7 @@ fn execute(cmd: Cmd) -> Result<Value> {
                 Registration {
                     root: &root,
                     project: &project,
+                    color: color.as_deref(),
                     title: &task,
                     category: &category,
                     thread_title: thread_title.as_deref(),
@@ -263,7 +274,7 @@ fn execute(cmd: Cmd) -> Result<Value> {
                 .collect::<Vec<_>>();
             Ok(json!(tasks))
         }
-        Cmd::Log { id, fields } => {
+        Cmd::Log { id, fields, .. } => {
             let event = db.update(id, Some(&current_thread()?), fields.event()?)?;
             Ok(json!({"event":event}))
         }
@@ -272,7 +283,7 @@ fn execute(cmd: Cmd) -> Result<Value> {
             json,
             confirmed,
         } => Ok(json!({"added":db.backfill(id,&current_thread()?,read_json(json)?,confirmed)?})),
-        Cmd::Attach { id, reference } => db.attach(id, &current_thread()?, &reference),
+        Cmd::Attach { id, reference, .. } => db.attach(id, &current_thread()?, &reference),
         Cmd::Open {
             id,
             thread,

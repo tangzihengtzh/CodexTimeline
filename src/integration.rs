@@ -9,7 +9,7 @@ pub fn thread_uri(thread: &str) -> Result<String> {
 
 pub fn handoff(root: &str, id: i64) -> String {
     format!(
-        "请接手 Codex Timeline 任务 #{id}，项目目录为「{root}」。先按 progress-tracker 技能询问是否关联本对话，未经同意不登记。获准后读取任务现场，核对项目规则、变更记录和工作区再继续。"
+        "请接手 Codex Timeline 任务 #{id}，项目目录为「{root}」。先按 progress-tracker 技能询问是否关联本对话，未经同意不登记。获准后读取任务现场，核对项目规则、变更记录和工作区再继续。仅在双方明确约定后记录进度节点。"
     )
 }
 pub fn new_uri(root: &str, id: i64, workspace: Option<&str>) -> String {

@@ -40,8 +40,8 @@ header{background:var(--paper);height:63px;border-bottom:1px solid var(--line);d
 #search:focus-within{border-color:var(--green)}
 #tools{gap:4px;margin-left:auto}#compactCategory{display:none}
 kbd{font:11px "Segoe UI",sans-serif;border:1px solid var(--line);border-radius:4px;background:var(--paper);padding:2px 5px;color:var(--muted)}
-main{padding:25px clamp(20px,2.6vw,48px) 48px;overflow:auto;scrollbar-gutter:stable;flex:1}
-main>*{max-width:1550px;margin-left:auto;margin-right:auto}
+main{padding:25px clamp(20px,2.6vw,48px) 48px;overflow:auto;scrollbar-gutter:stable;flex:1;min-height:0}
+main>*{margin-inline:auto}
 .heading{margin-bottom:22px}.heading p,.quiet,.path,time{font-size:12px;color:var(--hint);font-weight:400}
 .heading p{margin-top:5px;font-size:13px}.heading .primary{height:37px;padding:0 15px}
 .section{margin-top:21px;margin-bottom:11px;min-height:28px}
@@ -108,6 +108,7 @@ dialog::backdrop{background:#08202955}
 #detail{width:min(560px,82vw);max-height:100vh;height:100vh;margin:0 0 0 auto}
 #modal{width:530px;max-height:90vh;border-radius:15px}
 .dialoghead,footer{padding:14px 24px;display:flex;align-items:center;gap:12px;flex:none}
+.dialoghead b{overflow-wrap:anywhere;min-width:0}
 .dialoghead{justify-content:space-between;border-bottom:1px solid var(--line);font-size:15px}
 footer{justify-content:flex-end;border-top:1px solid var(--line)}
 footer button.primary,footer button.border{height:38px;min-width:100px}
@@ -145,4 +146,29 @@ header{padding:0 20px}main{padding:20px}
 @media(max-width:940px){
 body{--side:154px}.brand b{font-size:13px}.nav{padding:0 9px}.activity{width:59%;padding:0 2%}.numbers{padding:0 2%}.statrow span{gap:3px}.activity .quiet{font-size:11px}
 .feedrow code{display:none}.taskrow{font-size:12px}.feedrow{gap:9px;padding:10px 14px}
+}
+/* Project color editor shared by registration and the project library. */
+.projectColor{height:28px;gap:6px;padding:0 7px;border-radius:7px;border:1px solid var(--line);font:12px Consolas,monospace;color:var(--hint);background:var(--paper)}
+.projectColor:before{content:"";width:13px;height:13px;border-radius:4px;background:var(--swatch);box-shadow:inset 0 0 0 1px #12192126}
+.projectColor:hover{border-color:var(--muted);color:var(--ink)}
+#modal .colorField label[for=rgbValue]{margin-bottom:4px}
+.colorControls,.customColor,.swatches:not([hidden]){display:flex;align-items:center}
+.colorControls{justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:13px}
+.customColor{flex:1 0 154px;border-radius:7px;background:var(--sub);border:1px solid var(--line);height:38px;padding-left:7px}
+.customColor:focus-within{border-color:var(--green)}
+#modal #rgbValue{background:transparent;min-width:0;width:0;flex:1;border:none;outline:none;margin:0;padding:7px 8px;font:14px Consolas,monospace}
+#modal #colorWell{padding:0;margin:0;border:none;width:24px;height:24px;flex:none;cursor:pointer;background:none}
+#modal #colorWell:disabled{cursor:default}
+#colorWell::-webkit-color-swatch-wrapper{padding:0}
+#colorWell::-webkit-color-swatch{border:1px solid #80808055;border-radius:6px}
+.customColor.unpicked #colorWell::-webkit-color-swatch{background:conic-gradient(#ee7875,#efc363,#8cbd55,#48bdc8,#6983ef,#c576e6,#ee7875)!important}
+.swatches{gap:6px}
+.swatches button{width:27px;height:27px;background:var(--swatch);border-radius:50%;border:2px solid var(--paper)}
+.swatches button:hover,.swatches button[aria-pressed=true]{box-shadow:0 0 0 1.5px var(--swatch)}
+.swatches button[aria-pressed=true]:after{content:"";height:9px;width:4px;border:solid white;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+@media(max-width:670px){
+    .project{flex-wrap:wrap;gap:6px}
+    .projectColor{font-size:0;gap:0}
+    .project b{max-width:55%}
+    #form .cols:has([name=project]){grid-template-columns:repeat(2,minmax(0,1fr))}
 }
