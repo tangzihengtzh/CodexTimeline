@@ -20,6 +20,15 @@ const mapView=(()=>{
         }
         return {from:day(to,1-Number(span)),to};
     }
+    function mapDates(id=0){
+        const dates=[];
+        for(const t of db.tasks){
+            if(id&&t.project_id!==id)continue;
+            for(const b of t.links)dates.push(b.granted);
+            for(const e of t.events)if(e.thread||projectHistory(e))dates.push(e.at);
+        }
+        return dates.filter(Boolean);
+    }
     function rangeTools(bounds){
         const choices=presets.map(([key,text])=>{
             const on=key===span;
@@ -29,7 +38,7 @@ const mapView=(()=>{
         }).join('');
         let yearPicker='';
         if(span==='year'){
-            const years=unique([today().slice(0,4),bounds.from.slice(0,4),...db.events.filter(e=>e.thread||projectHistory(e)).map(e=>e.at.slice(0,4))]).sort().reverse();
+            const years=unique([today().slice(0,4),bounds.from.slice(0,4),...mapDates().map(at=>at.slice(0,4))]).sort().reverse();
             yearPicker=`<select id="mapYear" aria-label="年份">${years.map(y=>`<option value="${esc(y)}" ${bounds.from.startsWith(y)?'selected':''}>${esc(y)} 年</option>`).join('')}</select>`;
         }
         return `<div class="rangePicker" role="group" aria-label="时间范围">
@@ -45,7 +54,7 @@ const mapView=(()=>{
     }
     function chooseDates(){
         const current=custom||windowDates();
-        const first=minTime(db.events.filter(e=>(e.thread||projectHistory(e))&&(!projectId||task(e.task)?.project_id===projectId)).map(e=>e.at))?.slice(0,10);
+        const first=minTime(mapDates(projectId))?.slice(0,10);
         const from=current?.from||first||day(today(),-29),to=current?.to||today();
         document.body.append(el('toast'));
         modal.oncancel=null;
@@ -75,15 +84,18 @@ const mapView=(()=>{
     }
     function group(tasks,bounds){
         const projects=new Map();
+        const inRange=at=>{
+            if(!bounds)return true;
+            const date=at?.slice(0,10);
+            return date>=bounds.from&&date<=bounds.to;
+        };
         for(const t of tasks){
             if(!t.links.length)continue;
-            // Filter the task/thread pair before grouping. Backfilled events can precede registration.
-            const events=bounds?t.events.filter(e=>{
-                const date=e.at.slice(0,10);
-                return date>=bounds.from&&date<=bounds.to;
-            }):t.events;
+            // A registration makes its own task/thread visible without adding a
+            // progress event. Earlier backfills can match independently of it.
+            const events=t.events.filter(e=>inRange(e.at));
             const matched=new Set(events.map(e=>e.thread));
-            const links=bounds?t.links.filter(b=>matched.has(b.thread)):t.links;
+            const links=t.links.filter(b=>inRange(b.granted)||matched.has(b.thread));
             const history=events.filter(projectHistory);
             if(!links.length&&!history.length)continue;
             const p=projects.get(t.project_id)||{id:t.project_id,name:t.project,color:t.color,category:t.category,tasks:[],history:[],threads:new Map()};

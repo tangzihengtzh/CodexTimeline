@@ -96,6 +96,7 @@ with sync_playwright() as pw:
         start=(NOW-timedelta(days=length-1)).date().isoformat()
         end=NOW.date().isoformat()
         preset=expect_overview(start,end)
+        assert '3 项任务' in p.locator('[data-a="map:project:1"]').inner_text()
         assert p.locator('.projectMap .history').count()=={7:0,30:4,90:6}[length]
         start_custom(start,end);apply()
         assert expect_overview(start,end)==preset
@@ -162,6 +163,51 @@ with sync_playwright() as pw:
     shot('compact-range')
     start_custom(SAMPLES[0],SAMPLES[-1]);apply()
     click('map:range:all');layout()
+    # Only registration dates are available. Keep title cards without inventing events.
+    p.set_viewport_size({"width":1450,"height":820})
+    p.evaluate("""async dates=>{
+        const task=fixture.tasks[0],link=fixture.bindings[0];
+        fixture.tasks=[];fixture.bindings=[];fixture.events=[];
+        dates.forEach((date,index)=>{
+            const id=index+1,at=date+'T23:59:59.999+08:00';
+            const thread=link.thread.slice(0,-2)+String(id).padStart(2,'0');
+            fixture.tasks.push({...task,id,project_id:id,project:'新项目 '+id,created:at,progress:null});
+            fixture.bindings.push({...link,task:id,thread,granted:at});
+            fixture.events.push({id,task:id,thread,at,kind:'join',summary:'登记',detail:{}});
+        });
+        await refresh(true);
+    }""",[(NOW-timedelta(days=d)).date().isoformat() for d in (0,6,7,29,30,89,90)]+["2024-01-01"])
+    def registrations(expected):
+        ids=p.locator('.projectCard').evaluate_all("cs=>cs.map(c=>+c.dataset.a.split(':')[2]).sort()")
+        assert ids==expected,(ids,expected)
+        assert '0 条记录' in p.locator('.mapCounts').inner_text()
+        assert not p.locator('.eventCard,.mapSlot time').count()
+    registrations(list(range(1,9)))
+    # Start a fresh map to test the default custom range without cached dates.
+    only_registrations=p.evaluate("fixture")
+    p.reload()
+    p.evaluate("async data=>{window.fixture=data;await refresh(true)}",only_registrations)
+    click('page:line')
+    click('map:range:custom')
+    assert p.locator('#rangeForm [name=from]').input_value()=='2024-01-01'
+    p.keyboard.press('Escape')
+    for length,n in [(7,2),(30,4),(90,6)]:
+        click('map:range:'+str(length))
+        registrations(list(range(1,n+1)))
+        start_custom((NOW-timedelta(days=length-1)).date().isoformat(),NOW.date().isoformat())
+        apply()
+        registrations(list(range(1,n+1)))
+    click('map:range:year')
+    registrations(list(range(1,8)))
+    p.select_option('#mapYear','2024')
+    registrations([8])
+    click('map:range:7')
+    p.locator('[data-a="map:project:1"]').dblclick()
+    p.evaluate("refresh(true)")
+    assert p.locator(".threadLane .empty").count()==1
+    click('map:back')
+    start_custom('2026-12-28','2026-12-28');apply()
+    registrations([1])
     assert not errors,errors
     browser.close()
-    print('PASS: date presets, calendar year, inclusive backfills, overview, shared threads, empty state, refresh, custom dates, grid isolation, narrow layout')
+    print('PASS: registration-only cards, date presets, calendar year, inclusive backfills, overview, shared threads, empty state, refresh, custom dates, grid isolation, narrow layout')
